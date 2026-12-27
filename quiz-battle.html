@@ -183,6 +183,7 @@
   const ROUNDS = 10;
   const ROUND_MS = 15000;     // time per question
   const REVEAL_MS = 3500;     // answer reveal before the leaderboard
+  const INTRO_MAX_MS = 2000;  // max wait for every guest to receive a question before its timer starts
   const MAX_PLAYERS = 12;
   const PREFIX = 'mythly-';   // PeerJS id prefix for host rooms
   const AVATARS = ['🦁', '🐯', '🦊', '🐻', '🐼', '🐸', '🐵', '🦄', '🐲', '🦉', '🐙', '🦖'];
@@ -473,7 +474,10 @@
   // Host-only state
   let players = new Map();  // id -> { id, name, avatar, score, conn, connected, gained, rank, prevRank }
   let game = freshGame();
-  let tickTimer = null, revealTimer = null;
+  let tickTimer = null, revealTimer = null, introTimer = null;
+  let ackedRound = 0;       // guest: last question round it confirmed receiving
+  let localPick = null;     // guest: answer tapped but not yet confirmed by host {round, idx}
+  let lastState = null, lastTileKey = '';
 
   function freshGame() { return { phase: 'lobby', round: 0, level: 3, seen: new Set(), q: null, endsAt: 0, answers: new Map(), lastRate: null }; }
   function sortedPlayers() {
@@ -492,7 +496,7 @@
       q: g.q ? { text: g.q.q, opts: g.q.o } : null,
       correct: (g.phase === 'reveal' && g.q) ? g.q.a : -1,
       myAnswer: g.answers.has(pid) ? g.answers.get(pid).idx : -1,
-      remainingMs: g.phase === 'question' ? Math.max(0, g.endsAt - Date.now()) : 0,
+      remainingMs: g.phase === 'question' ? Math.max(0, g.endsAt - Date.now()) : (g.phase === 'intro' ? ROUND_MS : 0),
       you: pid,
       code: roomCode,
       players: list.map((p, i) => ({
@@ -538,6 +542,11 @@
         const avatar = AVATARS.includes(msg.avatar) ? msg.avatar : AVATARS[0];
         players.set(conn.peer, { id: conn.peer, name, avatar, score: 0, conn, connected: true, gained: 0 });
         broadcast();
+      } else if (msg.t === 'ready') {
+        if (game.phase === 'intro' && msg.round === game.round && players.has(conn.peer)) {
+          game.ready.add(conn.peer);
+          maybeStartQuestion();
+        }
       } else if (msg.t === 'answer') {
         handleAnswer(conn.peer, msg.idx);
       }
@@ -570,9 +579,27 @@
     game.round++;
     game.q = makeQuestion(game.level, game.seen);
     game.answers = new Map();
+    game.ready = new Set(['host']);
+    game.phase = 'intro';
+    for (const p of players.values()) p.gained = 0;
+    broadcast();
+    clearTimeout(introTimer);
+    introTimer = setTimeout(startQuestion, INTRO_MAX_MS);
+    maybeStartQuestion();
+  }
+
+  // Starts the timer once every connected player has the question, so no one loses time to delivery lag
+  function maybeStartQuestion() {
+    if (role !== 'host' || game.phase !== 'intro') return;
+    const active = [...players.values()].filter(p => p.connected);
+    if (active.every(p => game.ready.has(p.id))) startQuestion();
+  }
+
+  function startQuestion() {
+    if (role !== 'host' || game.phase !== 'intro') return;
+    clearTimeout(introTimer);
     game.phase = 'question';
     game.endsAt = Date.now() + ROUND_MS;
-    for (const p of players.values()) p.gained = 0;
     broadcast();
     clearInterval(tickTimer);
     tickTimer = setInterval(() => {
@@ -631,6 +658,7 @@
   function finishGame() {
     game.phase = 'done';
     clearInterval(tickTimer);
+    clearTimeout(introTimer);
     clearTimeout(revealTimer);
     broadcast();
   }
@@ -654,7 +682,10 @@
       hostConn = conn;
       conn.on('open', () => conn.send({ t: 'join', name, avatar: chosenAvatar }));
       conn.on('data', msg => {
-        if (msg.t === 'state') render(msg.s);
+        if (msg.t === 'state') {
+          if (msg.s.phase === 'intro' && msg.s.round !== ackedRound) { ackedRound = msg.s.round; conn.send({ t: 'ready', round: msg.s.round }); }
+          render(msg.s);
+        }
         else if (msg.t === 'error') { notice(msg.msg); leaveToHome(); }
       });
       conn.on('close', () => {
@@ -671,20 +702,25 @@
     stopMusic();
     if (peer) peer.destroy();
     peer = null; role = null; hostConn = null; players = new Map(); game = freshGame(); lastPhase = null;
+    ackedRound = 0; localPick = null; lastState = null; lastTileKey = '';
     setTimeout(() => { intentionalLeave = false; show('home'); }, 0);
   }
 
   function sendAnswer(idx) {
-    if (role === 'host') handleAnswer('host', idx);
-    else if (hostConn && hostConn.open) hostConn.send({ t: 'answer', idx });
+    if (role === 'host') return handleAnswer('host', idx);
+    if (!hostConn || !hostConn.open || !lastState) return;
+    localPick = { round: lastState.round, idx };
+    hostConn.send({ t: 'answer', idx });
+    render(lastState);   // show the pick immediately instead of waiting for the host's next update
   }
 
   // ---- Rendering ----------------------------------------------------------
   function render(s) {
     const prev = lastPhase;
     lastPhase = s.phase;
+    lastState = s;
     if (s.phase === 'lobby') renderLobby(s);
-    else if (s.phase === 'question' || s.phase === 'reveal') renderQuestion(s);
+    else if (s.phase === 'intro' || s.phase === 'question' || s.phase === 'reveal') renderQuestion(s);
     else if (s.phase === 'leaderboard') renderLeaderboard(s);
     else if (s.phase === 'done') renderDone(s);
     if (s.phase === 'done' && prev !== 'done') { confettiBurst(); sfx('win'); }
@@ -709,32 +745,43 @@
     show('game');
     const me = s.players.find(p => p.id === s.you);
     const reveal = s.phase === 'reveal';
-    const answered = s.myAnswer !== -1;
+    const intro = s.phase === 'intro';
+    // A guest's tapped answer shows at once; the host's confirmed answer takes over when it arrives
+    const picked = s.phase !== 'question' ? s.myAnswer
+      : (s.myAnswer !== -1 ? s.myAnswer : (localPick && localPick.round === s.round ? localPick.idx : -1));
+    const answered = picked !== -1;
     const secs = Math.ceil(s.remainingMs / 1000);
     $('roundLabel').textContent = `Question ${s.round} of ${s.total}`;
     $('yourScore').textContent = me ? `${me.avatar} ${me.score} pts` : '';
-    $('timer').textContent = reveal ? '✓' : secs;
-    $('timer').classList.toggle('low', !reveal && secs <= 5);
-    $('timerBar').style.width = (reveal ? 0 : (s.remainingMs / s.roundMs) * 100) + '%';
+    $('timer').textContent = reveal ? '✓' : (intro ? '…' : secs);
+    $('timer').classList.toggle('low', !reveal && !intro && secs <= 5);
+    $('timerBar').style.width = (reveal ? 0 : intro ? 100 : (s.remainingMs / s.roundMs) * 100) + '%';
     $('qText').textContent = s.q.text;
-    $('tiles').innerHTML = s.q.opts.map((o, i) => {
-      let cls = `tile c${i}`;
-      if (reveal && i === s.correct) cls += ' right';
-      if (reveal && i !== s.correct) cls += ' dim';
-      if (i === s.myAnswer) cls += ' mine';
-      return `<button class="${cls}" data-i="${i}" ${answered || reveal ? 'disabled' : ''}><span class="shape">${SHAPES[i]}</span><span>${esc(o)}</span></button>`;
-    }).join('');
+    // Rebuild the answer buttons only when something visible changed, so a tap is not lost to a re-render
+    const tileKey = [s.phase, s.round, picked, s.correct, s.q.text].join('|');
+    if (tileKey !== lastTileKey) {
+      lastTileKey = tileKey;
+      $('tiles').innerHTML = s.q.opts.map((o, i) => {
+        let cls = `tile c${i}`;
+        if (reveal && i === s.correct) cls += ' right';
+        if (reveal && i !== s.correct) cls += ' dim';
+        if (i === picked) cls += ' mine';
+        return `<button class="${cls}" data-i="${i}" ${answered || s.phase !== 'question' ? 'disabled' : ''}><span class="shape">${SHAPES[i]}</span><span>${esc(o)}</span></button>`;
+      }).join('');
+    }
     let verdict = '';
-    if (reveal) {
-      if (s.myAnswer === -1) verdict = '⏰ Too slow!';
-      else if (s.myAnswer === s.correct) verdict = `✔ Correct! <span class="gain">+${me.gained}</span>`;
+    if (intro) {
+      verdict = 'Get ready…';
+    } else if (reveal) {
+      if (picked === -1) verdict = '⏰ Too slow!';
+      else if (picked === s.correct) verdict = `✔ Correct! <span class="gain">+${me.gained}</span>`;
       else verdict = '✘ Not this time';
     } else if (answered) {
       verdict = `Locked in! Waiting for others (${s.players.filter(p => p.answered).length}/${s.players.filter(p => p.connected).length})`;
     }
     $('verdict').innerHTML = verdict;
-    if (reveal && s.myAnswer === s.correct) sfx('correct');
-    if (reveal && s.myAnswer !== s.correct) sfx('wrong');
+    if (reveal && picked === s.correct) sfx('correct');
+    if (reveal && picked !== s.correct) sfx('wrong');
   }
 
   function renderLeaderboard(s) {
