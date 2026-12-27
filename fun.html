@@ -161,14 +161,12 @@
         }
         .fun-discovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem;margin-top:1.5rem}
         .fun-discovery-card{background:rgba(239,231,255,.78);border:1px solid rgba(107,47,163,.16);border-radius:1rem;padding:1.35rem;text-align:left;min-height:190px}
-        #fun-suggestions{grid-column:1/-1}
         .fun-discovery-card h3{font-size:1.7rem;margin:.1rem 0 .4rem;color:#3d2863}
         .fun-discovery-card p{margin:.35rem 0}
         .fun-discovery-card button{margin-top:.5rem}
-        .fun-discovery-card textarea{width:100%;box-sizing:border-box;min-height:4rem;padding:.55rem;border:1px solid #b9a9d5;border-radius:.5rem;font:inherit}
         .fun-discovery-card ul{padding-left:1.2rem;margin:.6rem 0 0}
         .fun-badge{display:inline-block;margin:.25rem .25rem 0 0;padding:.35rem .55rem;border-radius:.5rem;background:rgba(255,209,232,.55);font-size:.9rem}
-        @media(max-width:760px){.fun-discovery-grid{grid-template-columns:1fr}#fun-suggestions{grid-column:auto}}
+        @media(max-width:760px){.fun-discovery-grid{grid-template-columns:1fr}}
         .tool-card h3 {
             margin: 0 0 0.75rem;
             font-family: 'Cormorant Garamond', serif; font-weight: 500; text-transform: none; letter-spacing: 0.02em;
@@ -501,12 +499,6 @@
                         <h3>Achievements</h3>
                         <p>Little milestones for exploring Mythly.</p>
                         <div id="fun-badges"></div>
-                    </section>
-                    <section class="fun-discovery-card" id="fun-suggestions">
-                        <h3>Suggest a Myth</h3>
-                        <p>What should we add next?</p>
-                        <form id="fun-suggestion-form"><textarea id="fun-suggestion-input" maxlength="240" required placeholder="A hero, monster, place, or story..."></textarea><button class="game-btn" type="submit">Save suggestion</button></form>
-                        <ul id="fun-suggestion-list"></ul>
                     </section>
                 </div>
 
@@ -2353,7 +2345,7 @@ function noteSphinxSolved(difficulty, runPerfect) { /* no-op: achievements disab
                 ['The pomegranate', 'Persephone ate pomegranate seeds in the Underworld, binding her to Hades for part of every year.'],
                 ['The fire-bringer', 'Prometheus gave fire to humanity and paid a severe price for defying Zeus.']
             ];
-            const badgeNames = ['Daily reader', 'Myth suggester', 'Fun explorer'];
+            const badgeNames = ['Daily reader', 'Fun explorer'];
             const storageKey = 'mythly-fun-discoveries';
             const state = JSON.parse(localStorage.getItem(storageKey) || '{}');
             state.badges = state.badges || {};
@@ -2373,29 +2365,7 @@ function noteSphinxSolved(difficulty, runPerfect) { /* no-op: achievements disab
             }
             const nextDaily = document.getElementById('fun-daily-next');
             if (nextDaily) nextDaily.addEventListener('click', function(){ dailyIndex = (dailyIndex + 1) % dailyMyths.length; renderDaily(); });
-            const suggestionForm = document.getElementById('fun-suggestion-form');
-            const suggestionInput = document.getElementById('fun-suggestion-input');
-            const suggestionList = document.getElementById('fun-suggestion-list');
-            function escapeSuggestion(value){ return value.replace(/[&<>]/g, function(char){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[char]; }); }
-            function renderSuggestions(){
-                if (!suggestionList) return;
-                const suggestions = JSON.parse(localStorage.getItem('mythly-fun-suggestions') || '[]');
-                const recentSuggestions = suggestions.slice(-5).reverse();
-                suggestionList.innerHTML = recentSuggestions.map(function(item){ return '<li>' + escapeSuggestion(item) + '</li>'; }).join('');
-            }
-            if (suggestionForm) suggestionForm.addEventListener('submit', function(event){
-                event.preventDefault();
-                const value = suggestionInput.value.trim();
-                if (!value) return;
-                const suggestions = JSON.parse(localStorage.getItem('mythly-fun-suggestions') || '[]');
-                suggestions.push(value);
-                localStorage.setItem('mythly-fun-suggestions', JSON.stringify(suggestions));
-                suggestionInput.value = '';
-                renderSuggestions();
-                unlockBadge('Myth suggester');
-            });
             renderDaily();
-            renderSuggestions();
             renderBadges();
             unlockBadge('Fun explorer');
         }());
