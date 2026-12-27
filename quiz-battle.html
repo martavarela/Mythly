@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quiz Battle · Mythly</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root { --gold: #ffd166; --ink: #1b1040; --card: rgba(255,255,255,0.1); --line: rgba(255,255,255,0.22); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: #fff; font-family: 'Trebuchet MS', 'Segoe UI', Verdana, sans-serif;
+    background:
+      radial-gradient(circle at 15% 8%, #9d5cff 0%, transparent 42%),
+      radial-gradient(circle at 88% 92%, #ff3d8b 0%, transparent 38%),
+      radial-gradient(circle at 60% 40%, #5b2ac0 0%, transparent 60%),
+      #46178f;
+  }
+  .deco { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+  .deco span { position: absolute; bottom: -80px; font-size: 2.2rem; opacity: .22; animation: float linear infinite; }
+  @keyframes float { to { transform: translateY(-115vh) rotate(360deg); } }
+  .wrap, #musicBtn { position: relative; z-index: 1; }
+  a { color: var(--gold); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 22px 16px 60px; }
+  h1 { text-align: center; font-size: 2.6rem; margin: 6px 0 2px; color: var(--gold); text-shadow: 0 4px 0 #6b3fa0, 0 0 24px rgba(255,209,102,.5); letter-spacing: 1px; }
+  .sub { text-align: center; opacity: .85; margin: 0 0 22px; }
+  .back { display: inline-block; text-decoration: none; font-weight: bold; }
+  .screen { display: none; animation: pop .35s ease; }
+  .screen.active { display: block; }
+  @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  .card { background: rgba(255,255,255,.12); border: 2px solid var(--line); border-radius: 20px; padding: 22px; margin-bottom: 18px; box-shadow: 0 10px 0 rgba(27,16,64,.35); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: center; }
+  input[type=text] {
+    padding: 14px 16px; border-radius: 14px; border: 2px solid var(--line); background: rgba(0,0,0,.35);
+    color: #fff; font: inherit; font-size: 1.1rem; min-width: 200px;
+  }
+  input.code { text-transform: uppercase; letter-spacing: .3em; text-align: center; font-weight: bold; width: 210px; }
+  button {
+    font: inherit; font-size: 1.1rem; padding: 14px 26px; border-radius: 14px; border: none; cursor: pointer; font-weight: bold;
+    color: #fff; background: #26890c; box-shadow: 0 6px 0 #145a06; transition: transform .1s, box-shadow .1s, opacity .15s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-2px); }
+  button:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 #145a06; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.alt { background: #1368ce; box-shadow: 0 6px 0 #0b3f7e; }
+  button.ghost { background: transparent; color: var(--gold); border: 2px solid var(--line); box-shadow: none; }
+  #musicBtn { position: fixed; top: 14px; right: 14px; padding: 8px 14px; font-size: 1rem; background: rgba(0,0,0,.45); box-shadow: none; border: 2px solid var(--line); z-index: 40; }
+  .err { color: #ff8a7a; min-height: 1.3em; text-align: center; margin-top: 10px; }
+  .hint { opacity: .8; text-align: center; font-size: .95rem; }
+  .pin { text-align: center; font-size: 3.4rem; letter-spacing: .35em; font-weight: bold; color: var(--gold); margin: 6px 0; text-shadow: 0 0 20px rgba(255,209,102,.6); }
+  .avatars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; max-width: 420px; margin: 14px auto 0; }
+  .avatars button { font-size: 1.8rem; padding: 8px 0; background: rgba(255,255,255,.18); box-shadow: none; border: 3px solid transparent; }
+  .avatars button.sel { border-color: var(--gold); background: rgba(255,209,102,.2); }
+  .players { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  .players li { background: rgba(255,255,255,.16); border-radius: 14px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; animation: pop .3s ease; }
+  .players li.off { opacity: .4; }
+  .av { font-size: 1.7rem; line-height: 1; }
+  .name { flex: 1; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: .7rem; color: var(--ink); background: var(--gold); border-radius: 6px; padding: 2px 6px; font-weight: bold; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; font-weight: bold; flex-wrap: wrap; }
+  .timer { width: 74px; height: 74px; border-radius: 50%; background: #fff; color: var(--ink); display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: bold; box-shadow: 0 6px 0 rgba(0,0,0,.3); }
+  .timer.low { background: #ff4d4d; color: #fff; }
+  .pill { background: rgba(255,255,255,.22); border-radius: 999px; padding: 8px 16px; }
+  .progress { height: 12px; border-radius: 8px; background: rgba(255,255,255,.25); overflow: hidden; margin-bottom: 14px; }
+  .bar { height: 100%; width: 100%; background: linear-gradient(90deg, #e21b3c, #ffd166, #26890c); transition: width .25s linear; }
+  .question { font-size: 1.6rem; text-align: center; margin: 10px 0 20px; line-height: 1.3; background: #fff; color: var(--ink); border-radius: 16px; padding: 22px; font-weight: bold; box-shadow: 0 6px 0 #1b1040; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .tile {
+    min-height: 110px; border-radius: 14px; color: #fff; font-size: 1.25rem; font-weight: bold; text-align: left;
+    display: flex; align-items: center; gap: 14px; padding: 18px; box-shadow: inset 0 -8px rgba(0,0,0,.25);
+  }
+  .tile .shape { font-size: 1.8rem; }
+  .c0 { background: #e21b3c; } .c1 { background: #1368ce; } .c2 { background: #d89e00; } .c3 { background: #26890c; }
+  .tile:disabled { cursor: default; transform: none; }
+  .tile.dim { opacity: .3; filter: grayscale(.6); }
+  .tile.mine { outline: 6px solid #fff; outline-offset: -6px; }
+  .tile.right { box-shadow: 0 0 0 5px #fff, inset 0 -8px rgba(0,0,0,.25); }
+  .verdict { text-align: center; font-size: 1.5rem; min-height: 2em; margin-top: 16px; font-weight: bold; }
+  .board { list-style: none; padding: 0; margin: 0; }
+  .lb-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; background: rgba(255,255,255,.16); margin-bottom: 10px; font-size: 1.15rem; animation: pop .35s ease both; }
+  .lb-row.me { outline: 3px solid var(--gold); }
+  .lb-rank { width: 36px; font-weight: bold; color: var(--gold); }
+  .lb-score { margin-left: auto; font-weight: bold; }
+  .lb-delta { font-size: .9rem; min-width: 48px; text-align: center; }
+  .up { color: #7fe39a; } .down { color: #ff8a7a; }
+  .gain { font-size: .9rem; color: #7fe39a; margin-left: 8px; }
+  .podium { display: flex; justify-content: center; align-items: flex-end; gap: 14px; margin: 20px 0; }
+  .step { text-align: center; padding: 14px 12px; border-radius: 14px 14px 0 0; background: #8a3ffc; min-width: 130px; }
+  .step.first { height: 200px; background: linear-gradient(#ffd166, #d89e00); color: var(--ink); }
+  .step.second { height: 150px; }
+  .step.third { height: 120px; }
+  .medal { font-size: 2rem; }
+  .confetti { position: fixed; top: -20px; font-size: 24px; pointer-events: none; animation: fall linear forwards; z-index: 50; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); opacity: .2; } }
+  .notice { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #2d1a6e; border: 2px solid var(--gold); padding: 12px 18px; border-radius: 14px; display: none; z-index: 60; max-width: 90vw; text-align: center; }
+  .notice.show { display: block; }
+  @media (max-width: 620px) { .tiles { grid-template-columns: 1fr; } .tile { min-height: 84px; } h1 { font-size: 2rem; } }
+</style>
+</head>
+<body>
+<div class="deco" id="deco"></div>
+<button id="musicBtn" title="Toggle music">🔊 Music</button>
+<div class="wrap">
+  <a class="back" href="quizzes.html">← Back to quizzes</a>
+  <h1>⚔️ Quiz Battle</h1>
+  <p class="sub">Pick your avatar, join the room, and race the clock.</p>
+
+  <!-- HOME -->
+  <section class="screen active" id="home">
+    <div class="card" style="text-align:center">
+      <button id="btnHost" class="alt">🏛️ Host a room</button>
+      <p class="hint">Your tab runs the game. Keep it open while people play.</p>
+    </div>
+    <div class="card">
+      <div class="row">
+        <input type="text" id="joinName" maxlength="16" placeholder="Your name">
+        <input type="text" id="joinCode" class="code" maxlength="5" placeholder="PIN">
+      </div>
+      <div class="avatars" id="avatarPick"></div>
+      <div class="row" style="margin-top:16px"><button id="btnJoin">⚡ Join</button></div>
+      <div class="err" id="joinErr"></div>
+    </div>
+  </section>
+
+  <!-- LOBBY -->
+  <section class="screen" id="lobby">
+    <div class="card" style="text-align:center">
+      <div class="hint">Game PIN</div>
+      <div class="pin" id="roomCode">-----</div>
+      <ul class="players" id="lobbyPlayers"></ul>
+      <div class="row" style="margin-top:20px">
+        <button id="btnStart" style="display:none">🔥 Start the battle</button>
+      </div>
+      <p class="hint" id="lobbyHint"></p>
+    </div>
+  </section>
+
+  <!-- QUESTION / REVEAL -->
+  <section class="screen" id="game">
+    <div class="card">
+      <div class="topbar">
+        <span class="pill" id="roundLabel"></span>
+        <div class="timer" id="timer">0</div>
+        <span class="pill" id="yourScore"></span>
+      </div>
+      <div class="progress"><div class="bar" id="timerBar"></div></div>
+      <div class="question" id="qText"></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="verdict" id="verdict"></div>
+    </div>
+  </section>
+
+  <!-- LEADERBOARD (between questions) -->
+  <section class="screen" id="leaderboard">
+    <div class="card">
+      <h2 style="text-align:center; margin:4px 0 14px; color:var(--gold)" id="lbTitle">Leaderboard</h2>
+      <div id="lbRows"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="btnNext" style="display:none">▶ Next question</button>
+      </div>
+      <p class="hint" id="lbHint"></p>
+    </div>
+  </section>
+
+  <!-- DONE -->
+  <section class="screen" id="done">
+    <div class="card" style="text-align:center">
+      <h2 style="color:var(--gold); margin-top:0">🏆 Final results</h2>
+      <div class="podium" id="podium"></div>
+      <div id="finalRows"></div>
+      <div class="row" style="margin-top:18px">
+        <a href="quizzes.html"><button class="ghost">Back to quizzes</button></a>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="notice" id="notice"></div>
+
+<script src="mythology-questions.js"></script>
+<script>
+(function () {
+  // ---- Game content and rules --------------------------------------------
+  const ROUNDS = 10;
+  const ROUND_MS = 15000;     // time per question
+  const REVEAL_MS = 3500;     // answer reveal before the leaderboard
+  const MAX_PLAYERS = 12;
+  const PREFIX = 'mythly-';   // PeerJS id prefix for host rooms
+  const AVATARS = ['🦁', '🐯', '🦊', '🐻', '🐼', '🐸', '🐵', '🦄', '🐲', '🦉', '🐙', '🦖'];
+  const HOST_AVATAR = '👑';
+  const SHAPES = ['▲', '◆', '●', '■'];
+  const CONFETTI = ['🎉', '⭐', '🏆', '✨', '🏛️', '🌟'];
+
+  // ---- Mythology question pool (difficulty levels 1-10, 1 = easiest) ----
+  // n: answer, c: category (used to pick similar-looking wrong answers), t: level 1-10, clue: question text
+  const MYTH_FACTS = [
+    // Level 1
+    { n: 'Zeus', c: 'olympian', t: 1, clue: 'Who is the king of the gods?' },
+    { n: 'Poseidon', c: 'olympian', t: 1, clue: 'Which god ruled the sea and carried a trident?' },
+    { n: 'Hades', c: 'olympian', t: 1, clue: 'Which god ruled the underworld?' },
+    { n: 'Aphrodite', c: 'olympian', t: 1, clue: 'Which goddess of love was born from sea foam?' },
+    { n: 'Ares', c: 'olympian', t: 1, clue: 'Which god personified violent war?' },
+    { n: 'Hermes', c: 'olympian', t: 1, clue: 'Which messenger god wore winged sandals?' },
+    { n: 'Medusa', c: 'monster', t: 1, clue: 'Which monster had snakes for hair and turned onlookers to stone?' },
+    { n: 'Minotaur', c: 'monster', t: 1, clue: 'Which monster was half man and half bull?' },
+    { n: 'Troy', c: 'place', t: 1, clue: 'Which city was besieged in the Trojan War?' },
+    { n: 'Heracles', c: 'hero', t: 1, clue: 'Which hero performed twelve labours?' },
+    // Level 2
+    { n: 'Olympus', c: 'place', t: 2, clue: 'Where do the gods reside?' },
+    { n: 'Hera', c: 'olympian', t: 2, clue: 'Which queen of the gods protected marriage?' },
+    { n: 'Apollo', c: 'olympian', t: 2, clue: 'Which god of music and prophecy was linked to the Delphic oracle?' },
+    { n: 'Artemis', c: 'olympian', t: 2, clue: 'Which goddess of the hunt was the twin sister of Apollo?' },
+    { n: 'Hephaestus', c: 'olympian', t: 2, clue: 'Which divine smith made the armour of Achilles?' },
+    { n: 'Dionysus', c: 'olympian', t: 2, clue: 'Which god of wine was also called Bacchus?' },
+    { n: 'Prometheus', c: 'titan', t: 2, clue: 'Which Titan stole fire from the gods for humans?' },
+    { n: 'Cerberus', c: 'monster', t: 2, clue: 'Which three-headed dog guarded the gates of the underworld?' },
+    { n: 'Achilles', c: 'hero', t: 2, clue: 'Which hero was vulnerable only in his heel?' },
+    { n: 'Perseus', c: 'hero', t: 2, clue: 'Which hero beheaded Medusa?' },
+    // Level 3
+    { n: 'Athena', c: 'olympian', t: 3, clue: 'Who is the Greek goddess of wisdom?' },
+    { n: 'Demeter', c: 'olympian', t: 3, clue: 'Which goddess presided over the harvest and grain?' },
+    { n: 'Hestia', c: 'olympian', t: 3, clue: 'Which goddess watched over the hearth and home?' },
+    { n: 'Atlas', c: 'titan', t: 3, clue: 'Which Titan was condemned to hold up the sky?' },
+    { n: 'Cronus', c: 'titan', t: 3, clue: 'Which Titan was overthrown by his son Zeus?' },
+    { n: 'Odysseus', c: 'hero', t: 3, clue: 'Which hero took ten years to sail home to Ithaca?' },
+    { n: 'Hydra', c: 'monster', t: 3, clue: 'Which serpent grew two new heads for each one cut off?' },
+    { n: 'Delphi', c: 'place', t: 3, clue: 'Which sanctuary housed the oracle of Apollo?' },
+    { n: 'Crete', c: 'place', t: 3, clue: 'Which island was home to King Minos and the labyrinth?' },
+    { n: 'Theseus', c: 'hero', t: 3, clue: 'Which hero slew the Minotaur in the labyrinth?' },
+    // Level 4
+    { n: 'Jason', c: 'hero', t: 4, clue: 'Who retrieved the Golden Fleece from Colchis?' },
+    { n: 'Atalanta', c: 'hero', t: 4, clue: 'Which huntress was famed for her speed on foot?' },
+    { n: 'Orpheus', c: 'hero', t: 4, clue: 'Which musician travelled to the underworld to bring back Eurydice?' },
+    { n: 'Bellerophon', c: 'hero', t: 4, clue: 'Which hero tamed the winged horse Pegasus?' },
+    { n: 'Sphinx', c: 'monster', t: 4, clue: 'Which monster asked travellers a riddle about four, two and three legs?' },
+    { n: 'Nemesis', c: 'primordial', t: 4, clue: 'Which goddess personified divine retribution?' },
+    { n: 'Persephone', c: 'olympian', t: 4, clue: 'Which goddess was queen of the underworld and daughter of Demeter?' },
+    { n: 'Gaia', c: 'primordial', t: 4, clue: 'Which primordial goddess personified the earth?' },
+    { n: 'Hecate', c: 'olympian', t: 4, clue: 'Which goddess presided over crossroads, magic and witchcraft?' },
+    { n: 'Ganymede', c: 'hero', t: 4, clue: 'Which Trojan prince was carried off to be cupbearer of Zeus?' },
+    // Level 5
+    { n: 'Iris', c: 'minor', t: 5, clue: 'Who is the messenger of Hera?' },
+    { n: 'Pan', c: 'minor', t: 5, clue: 'Which half-goat god played the panpipes?' },
+    { n: 'Helios', c: 'titan', t: 5, clue: 'Which god drove a chariot pulling the sun across the sky?' },
+    { n: 'Selene', c: 'titan', t: 5, clue: 'Which Titaness personified the moon?' },
+    { n: 'Eos', c: 'titan', t: 5, clue: 'Which goddess personified the dawn?' },
+    { n: 'Nike', c: 'minor', t: 5, clue: 'Which winged goddess personified victory?' },
+    { n: 'Hypnos', c: 'primordial', t: 5, clue: 'Which god personified sleep?' },
+    { n: 'Thanatos', c: 'primordial', t: 5, clue: 'Which god personified peaceful death?' },
+    { n: 'Nyx', c: 'primordial', t: 5, clue: 'Which primordial goddess personified the night?' },
+    { n: 'Uranus', c: 'primordial', t: 5, clue: 'Which primordial god personified the sky and was father of the Titans?' },
+    // Level 6
+    { n: 'Deianira', c: 'hero', t: 6, clue: 'Who was Heracles’s second wife, whom Nessus tricked?' },
+    { n: 'Rhea', c: 'titan', t: 6, clue: 'Which Titaness was the mother of Zeus?' },
+    { n: 'Oceanus', c: 'titan', t: 6, clue: 'Which Titan personified the great river encircling the earth?' },
+    { n: 'Mnemosyne', c: 'titan', t: 6, clue: 'Which Titaness personified memory and was mother of the Muses?' },
+    { n: 'Themis', c: 'titan', t: 6, clue: 'Which Titaness personified divine law and order?' },
+    { n: 'Scylla', c: 'monster', t: 6, clue: 'Which sea monster with six heads lived on a cliff near Charybdis?' },
+    { n: 'Charybdis', c: 'monster', t: 6, clue: 'Which dangerous whirlpool lay opposite Scylla?' },
+    { n: 'Chimera', c: 'monster', t: 6, clue: 'Which beast had a lion’s head, a goat’s body and a serpent’s tail?' },
+    { n: 'Ithaca', c: 'place', t: 6, clue: 'Which island was the home of Odysseus?' },
+    { n: 'Mycenae', c: 'place', t: 6, clue: 'Which city was ruled by Agamemnon?' },
+    // Level 7
+    { n: 'Ophiotaurus', c: 'monster', t: 7, clue: 'Which beast has the power to destroy Olympus and is a cow with a snake tail?' },
+    { n: 'Thebes', c: 'place', t: 7, clue: 'Which city was founded by Cadmus?' },
+    { n: 'Cadmus', c: 'hero', t: 7, clue: 'Which founder of Thebes sowed dragon’s teeth?' },
+    { n: 'Pegasus', c: 'monster', t: 7, clue: 'Which winged horse sprang from the blood of Medusa?' },
+    { n: 'Typhon', c: 'monster', t: 7, clue: 'Which monstrous giant was the last great enemy of Zeus?' },
+    { n: 'Echidna', c: 'monster', t: 7, clue: 'Which half-woman, half-serpent was mother of many monsters?' },
+    { n: 'Tartarus', c: 'primordial', t: 7, clue: 'What is the deepest pit of the underworld where the Titans were cast?' },
+    { n: 'Argus', c: 'monster', t: 7, clue: 'Which giant had a hundred eyes and was slain by Hermes?' },
+    { n: 'Geryon', c: 'monster', t: 7, clue: 'Which three-bodied giant owned the cattle Heracles stole?' },
+    { n: 'Ladon', c: 'monster', t: 7, clue: 'Which many-headed dragon guarded the golden apples of the Hesperides?' },
+    // Level 8
+    { n: 'Talos', c: 'monster', t: 8, clue: 'Which automaton guards Harmonia?' },
+    { n: 'Tantalus', c: 'hero', t: 8, clue: 'Which king was punished with food and water just out of reach?' },
+    { n: 'Sisyphus', c: 'hero', t: 8, clue: 'Which king was condemned to roll a boulder uphill forever?' },
+    { n: 'Ixion', c: 'hero', t: 8, clue: 'Which king was bound to a fiery wheel for attempting to seduce Hera?' },
+    { n: 'Procrustes', c: 'monster', t: 8, clue: 'Which bandit stretched or cut his victims to fit his iron bed?' },
+    { n: 'Nereus', c: 'sea', t: 8, clue: 'Which old man of the sea was father of the Nereids?' },
+    { n: 'Proteus', c: 'sea', t: 8, clue: 'Which shape-shifting sea god could change his form at will?' },
+    { n: 'Amphitrite', c: 'sea', t: 8, clue: 'Which sea goddess was the wife of Poseidon?' },
+    { n: 'Hecatoncheires', c: 'giant', t: 8, clue: 'Which hundred-handed giants fought for Zeus against the Titans?' },
+    { n: 'Antiope', c: 'hero', t: 8, clue: 'Which woman bore twin sons, Amphion and Zethus, to Zeus?' },
+    // Level 9
+    { n: 'Laocoön', c: 'trojan', t: 9, clue: 'Which Trojan seer was killed by a serpent?' },
+    { n: 'Cassandra', c: 'trojan', t: 9, clue: 'Which Trojan prophetess was cursed so that no one believed her?' },
+    { n: 'Tiresias', c: 'seer', t: 9, clue: 'Which blind prophet of Thebes was changed into a woman for a time?' },
+    { n: 'Calchas', c: 'seer', t: 9, clue: 'Which Greek seer advised the army at Troy?' },
+    { n: 'Amphion', c: 'hero', t: 9, clue: 'Which musician raised the walls of Thebes with his lyre?' },
+    { n: 'Niobe', c: 'hero', t: 9, clue: 'Which queen lost all her children to the arrows of Apollo and Artemis?' },
+    { n: 'Eurystheus', c: 'hero', t: 9, clue: 'Which king set Heracles his twelve labours?' },
+    { n: 'Hippolyta', c: 'hero', t: 9, clue: 'Which Amazon queen owned the girdle that Heracles was sent to fetch?' },
+    { n: 'Philoctetes', c: 'hero', t: 9, clue: 'Which archer inherited the bow of Heracles?' },
+    { n: 'Pandora', c: 'minor', t: 9, clue: 'Which first woman opened the jar that released evils into the world?' },
+    // Level 10
+    { n: 'Kymopoleia', c: 'sea', t: 10, clue: 'Who is the Greek deity of violent sea storms?' },
+    { n: 'Thaumas', c: 'sea', t: 10, clue: 'Which sea god was the father of Iris?' },
+    { n: 'Pontus', c: 'primordial', t: 10, clue: 'Which primordial god personified the open sea?' },
+    { n: 'Galene', c: 'sea', t: 10, clue: 'Which goddess personified the calm sea?' },
+    { n: 'Thalassa', c: 'primordial', t: 10, clue: 'Which primordial goddess personified the sea?' },
+    { n: 'Phorcys', c: 'sea', t: 10, clue: 'Which old sea god was the father of the Gorgons?' },
+    { n: 'Glaucus', c: 'sea', t: 10, clue: 'Which fisherman became a sea god after eating a magic herb?' },
+    { n: 'Doris', c: 'sea', t: 10, clue: 'Which sea nymph was the mother of the Nereids?' },
+    { n: 'Eurynome', c: 'minor', t: 10, clue: 'Which Oceanid was the mother of the three Graces?' },
+    { n: 'Metis', c: 'titan', t: 10, clue: 'Which Titaness was the first wife of Zeus and the mother of Athena?' }
+  ];
+  // Extra questions from mythology-questions.js; skip any whose answer is already in the base list.
+  (function mergeExtra() {
+    const seen = new Set(MYTH_FACTS.map(f => f.n.toLowerCase()));
+    for (const [n, c, t, clue] of (window.MYTH_EXTRA || [])) {
+      if (seen.has(n.toLowerCase())) continue;
+      seen.add(n.toLowerCase());
+      MYTH_FACTS.push({ n, c, t, clue });
+    }
+  })();
+  const LEVELS = 10;
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  // Questions come from the level's tier, widening to neighbouring tiers if it runs short
+  function mythQuestion(level) {
+    let pool = MYTH_FACTS.filter(f => f.t === level);
+    for (let w = 1; pool.length < 4 && w < LEVELS; w++) pool = MYTH_FACTS.filter(f => Math.abs(f.t - level) <= w);
+    const f = pick(pool);
+    const rest = MYTH_FACTS.filter(g => g.n !== f.n);
+    const sameCat = shuffle(rest.filter(g => g.c === f.c));
+    const others = [...sameCat, ...shuffle(rest.filter(g => g.c !== f.c))].slice(0, 3).map(g => g.n);
+    const o = shuffle([f.n, ...others]);
+    return { q: f.clue, o, a: o.indexOf(f.n) };
+  }
+  function makeQuestion(level, seen) {
+    for (let tries = 0; tries < 50; tries++) {
+      const src = mythQuestion(level);
+      if (!seen.has(src.q)) { seen.add(src.q); return src; }
+    }
+    return mythQuestion(level);
+  }
+
+  // ---- Helpers ------------------------------------------------------------
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randomCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+  const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+  let noticeTimer;
+  function notice(msg) {
+    const n = $('notice'); n.textContent = msg; n.classList.add('show');
+    clearTimeout(noticeTimer); noticeTimer = setTimeout(() => n.classList.remove('show'), 4000);
+  }
+  function confettiBurst() {
+    for (let i = 0; i < 70; i++) {
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      c.textContent = CONFETTI[i % CONFETTI.length];
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.animationDuration = (2 + Math.random() * 2.5) + 's';
+      c.style.animationDelay = Math.random() * 0.8 + 's';
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 5500);
+    }
+  }
+
+  // ---- Music and sound effects (generated in the browser, no audio files) --
+  let audioCtx = null, musicOn = true, musicTimer = null;
+  // Background music: a gentle, simple tune in C major (3/4 time, 100 BPM).
+  // Pitches are semitones from A4. Melody is [semitones, beats]; chords are one per bar.
+  const BEAT_MS = 60000 / 100;
+  const MELODY = [
+    [7, 1], [10, 1], [7, 1],     // bar 1: E5 G5 E5
+    [5, 2], [3, 1],              // bar 2: D5 C5
+    [0, 1], [3, 1], [5, 1],      // bar 3: A4 C5 D5
+    [7, 3],                      // bar 4: E5
+    [10, 1], [12, 1], [10, 1],   // bar 5: G5 A5 G5
+    [7, 2], [5, 1],              // bar 6: E5 D5
+    [3, 1], [0, 1], [-2, 1],     // bar 7: C5 A4 G4
+    [-2, 2], [-9, 1],            // bar 8: G4 C4
+  ];
+  const CHORDS = [
+    [-9, -5, -2], [-9, -5, -2],  // C
+    [-12, -9, -5],               // Am
+    [-16, -12, -9],              // F
+    [-9, -5, -2],                // C
+    [-14, -11, -7],              // G
+    [-16, -12, -9],              // F
+    [-9, -5, -2],                // C
+    [-9, -5, -2],                // C
+  ];
+  // One entry per beat: a pitch on the first beat of each note, null while it's held
+  const NOTE_BEATS = MELODY.flatMap(([s, n]) => [s, ...Array(n - 1).fill(null)]);
+  const BEATS_PER_BAR = 3;
+  // Keeps the background quiet so it doesn't drown out the question
+  function getAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function tone(semis, dur, type = 'square', vol = 0.05) {
+    const c = getAudio();
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.value = 440 * Math.pow(2, semis / 12);
+    g.gain.setValueAtTime(vol, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    o.connect(g).connect(c.destination);
+    o.start(); o.stop(c.currentTime + dur);
+  }
+  // Soft melody note: a sine with a faint octave overtone
+  function melodyNote(semis, dur) {
+    const c = getAudio(), f = 440 * Math.pow(2, semis / 12);
+    [[f, 0.04], [f * 2, 0.008]].forEach(([freq, vol]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+      o.connect(g).connect(c.destination);
+      o.start(); o.stop(c.currentTime + dur);
+    });
+  }
+  // Quiet chord pad held for one bar
+  function pad(semis, dur) {
+    semis.forEach(s => {
+      const c = getAudio(), o = c.createOscillator(), g = c.createGain();
+      o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (s - 12) / 12);
+      g.gain.setValueAtTime(0.0001, c.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.012, c.currentTime + 0.4);
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+      o.connect(g).connect(c.destination);
+      o.start(); o.stop(c.currentTime + dur);
+    });
+  }
+  function startMusic() {
+    stopMusic();
+    if (!musicOn) return;
+    let beat = 0;
+    const playBeat = () => {
+      const i = beat % NOTE_BEATS.length;
+      const bar = Math.floor(beat / BEATS_PER_BAR) % CHORDS.length;
+      if (beat % BEATS_PER_BAR === 0) pad(CHORDS[bar], BEAT_MS * BEATS_PER_BAR / 1000);
+      if (NOTE_BEATS[i] !== null) {
+        // Hold the note until the next note starts
+        let len = 1;
+        while (NOTE_BEATS[(i + len) % NOTE_BEATS.length] === null) len++;
+        melodyNote(NOTE_BEATS[i], BEAT_MS * len / 1000);
+      }
+      beat++;
+    };
+    playBeat();
+    musicTimer = setInterval(playBeat, BEAT_MS);
+  }
+  function stopMusic() { clearInterval(musicTimer); musicTimer = null; }
+  function sfx(kind) {
+    if (!musicOn) return;
+    if (kind === 'tick') tone(3, 0.08, 'sine', 0.08);
+    if (kind === 'correct') { tone(12, 0.15, 'triangle', 0.12); setTimeout(() => tone(19, 0.25, 'triangle', 0.12), 120); }
+    if (kind === 'wrong') tone(-6, 0.35, 'sawtooth', 0.08);
+    if (kind === 'win') [0, 4, 7, 12].forEach((s, i) => setTimeout(() => tone(s, 0.3, 'triangle', 0.12), i * 150));
+  }
+  function setMusic(on) {
+    musicOn = on;
+    $('musicBtn').textContent = on ? '🔊 Music' : '🔇 Muted';
+    if (on && role) startMusic(); else stopMusic();
+  }
+  $('musicBtn').onclick = () => setMusic(!musicOn);
+
+  // ---- Shared state -------------------------------------------------------
+  let role = null;          // 'host' | 'guest'
+  let peer = null;
+  let hostConn = null;      // guest: connection to host
+  let roomCode = '';
+  let chosenAvatar = AVATARS[0];
+  let intentionalLeave = false;
+  let lastPhase = null;
+
+  // Host-only state
+  let players = new Map();  // id -> { id, name, avatar, score, conn, connected, gained, rank, prevRank }
+  let game = freshGame();
+  let tickTimer = null, revealTimer = null;
+
+  function freshGame() { return { phase: 'lobby', round: 0, level: 3, seen: new Set(), q: null, endsAt: 0, answers: new Map(), lastRate: null }; }
+  function sortedPlayers() {
+    return [...players.values()].sort((a, b) => b.score - a.score);   // stable: ties keep join order
+  }
+
+  // ---- Host logic ---------------------------------------------------------
+  function hostPublicState(pid) {
+    const g = game;
+    const list = sortedPlayers();
+    return {
+      phase: g.phase,
+      round: g.round,
+      total: ROUNDS,
+      roundMs: ROUND_MS,
+      q: g.q ? { text: g.q.q, opts: g.q.o } : null,
+      correct: (g.phase === 'reveal' && g.q) ? g.q.a : -1,
+      myAnswer: g.answers.has(pid) ? g.answers.get(pid).idx : -1,
+      remainingMs: g.phase === 'question' ? Math.max(0, g.endsAt - Date.now()) : 0,
+      you: pid,
+      code: roomCode,
+      players: list.map((p, i) => ({
+        id: p.id, name: p.name, avatar: p.avatar, score: p.score, answered: g.answers.has(p.id),
+        host: p.id === 'host', connected: p.connected, gained: p.gained || 0,
+        rank: i + 1, delta: p.prevRank ? p.prevRank - (i + 1) : 0
+      }))
+    };
+  }
+
+  function broadcast() {
+    for (const p of players.values()) {
+      if (p.conn && p.conn.open) p.conn.send({ t: 'state', s: hostPublicState(p.id) });
+    }
+    render(hostPublicState('host'));
+  }
+
+  function startRoom(attempt = 0) {
+    roomCode = randomCode();
+    const p = new Peer(PREFIX + roomCode);
+    p.on('open', () => {
+      peer = p; role = 'host';
+      players.set('host', { id: 'host', name: 'Host', avatar: HOST_AVATAR, score: 0, conn: null, connected: true, gained: 0 });
+      p.on('connection', onGuestConnection);
+      broadcast();
+      startMusic();
+    });
+    p.on('error', e => {
+      if (e.type === 'unavailable-id' && attempt < 5) { p.destroy(); startRoom(attempt + 1); return; }
+      notice('Could not open a room: ' + e.type);
+      show('home');
+    });
+  }
+
+  function onGuestConnection(conn) {
+    conn.on('data', msg => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.t === 'join') {
+        if (players.has(conn.peer)) return;
+        if (game.phase !== 'lobby') { conn.send({ t: 'error', msg: 'That battle has already started.' }); setTimeout(() => conn.close(), 300); return; }
+        if (players.size >= MAX_PLAYERS) { conn.send({ t: 'error', msg: 'This room is full.' }); setTimeout(() => conn.close(), 300); return; }
+        const name = String(msg.name || '').trim().slice(0, 16) || 'Guest';
+        const avatar = AVATARS.includes(msg.avatar) ? msg.avatar : AVATARS[0];
+        players.set(conn.peer, { id: conn.peer, name, avatar, score: 0, conn, connected: true, gained: 0 });
+        broadcast();
+      } else if (msg.t === 'answer') {
+        handleAnswer(conn.peer, msg.idx);
+      }
+    });
+    conn.on('close', () => {
+      const p = players.get(conn.peer);
+      if (!p) return;
+      if (game.phase === 'lobby') players.delete(conn.peer);
+      else p.connected = false;
+      broadcast();
+      maybeEndRoundEarly();
+    });
+  }
+
+  function startGame() {
+    if (role !== 'host' || game.phase !== 'lobby') return;
+    game = freshGame();
+    for (const p of players.values()) { p.score = 0; p.prevRank = 0; }
+    nextRound();
+  }
+
+  // Host presses the button on the leaderboard to start the next question
+  function hostNext() {
+    if (role !== 'host' || game.phase !== 'leaderboard') return;
+    if (game.round >= ROUNDS) return finishGame();
+    nextRound();
+  }
+
+  function nextRound() {
+    game.round++;
+    game.q = makeQuestion(game.level, game.seen);
+    game.answers = new Map();
+    game.phase = 'question';
+    game.endsAt = Date.now() + ROUND_MS;
+    for (const p of players.values()) p.gained = 0;
+    broadcast();
+    clearInterval(tickTimer);
+    tickTimer = setInterval(() => {
+      if (Date.now() >= game.endsAt) return endRound();
+      broadcast();
+    }, 250);
+  }
+
+  function handleAnswer(pid, idx) {
+    if (role !== 'host' || game.phase !== 'question' || game.answers.has(pid) || !players.has(pid)) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx > 3) return;
+    game.answers.set(pid, { idx, left: Math.max(0, game.endsAt - Date.now()) });
+    broadcast();
+    maybeEndRoundEarly();
+  }
+
+  function maybeEndRoundEarly() {
+    if (game.phase !== 'question') return;
+    const active = [...players.values()].filter(p => p.connected);
+    if (active.length && active.every(p => game.answers.has(p.id))) endRound();
+  }
+
+  function endRound() {
+    if (game.phase !== 'question') return;
+    clearInterval(tickTimer);
+    sortedPlayers().forEach((p, i) => { p.prevRank = i + 1; });
+    for (const [pid, a] of game.answers) {
+      if (a.idx === game.q.a) {
+        const p = players.get(pid);
+        if (p) {
+          const pts = 500 + Math.round(500 * a.left / ROUND_MS);
+          p.score += pts; p.gained = pts;
+        }
+      }
+    }
+    // Adaptive difficulty: step up when the room is doing well, down when it struggles
+    const active = [...players.values()].filter(p => p.connected);
+    const correct = active.filter(p => game.answers.has(p.id) && game.answers.get(p.id).idx === game.q.a).length;
+    if (active.length) {
+      game.lastRate = correct / active.length;
+      if (game.lastRate >= 0.75) game.level = Math.min(LEVELS, game.level + 1);
+      else if (game.lastRate <= 0.35) game.level = Math.max(1, game.level - 1);
+    }
+    game.phase = 'reveal';
+    broadcast();
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(showLeaderboard, REVEAL_MS);
+  }
+
+  function showLeaderboard() {
+    if (game.phase !== 'reveal') return;
+    game.phase = 'leaderboard';
+    broadcast();
+  }
+
+  function finishGame() {
+    game.phase = 'done';
+    clearInterval(tickTimer);
+    clearTimeout(revealTimer);
+    broadcast();
+  }
+
+  // ---- Guest logic --------------------------------------------------------
+  function joinRoom(name, code) {
+    $('joinErr').textContent = '';
+    if (!name) return $('joinErr').textContent = 'Please enter your name.';
+    if (code.length !== 5) return $('joinErr').textContent = 'PINs have 5 characters.';
+    const p = new Peer();
+    peer = p;
+    p.on('error', e => {
+      const msg = e.type === 'peer-unavailable' ? 'No room with that PIN. Check it and try again.' : 'Connection problem: ' + e.type;
+      $('joinErr').textContent = msg;
+      p.destroy();
+    });
+    p.on('open', () => {
+      role = 'guest'; roomCode = code;
+      startMusic();
+      const conn = p.connect(PREFIX + code, { reliable: true });
+      hostConn = conn;
+      conn.on('open', () => conn.send({ t: 'join', name, avatar: chosenAvatar }));
+      conn.on('data', msg => {
+        if (msg.t === 'state') render(msg.s);
+        else if (msg.t === 'error') { notice(msg.msg); leaveToHome(); }
+      });
+      conn.on('close', () => {
+        if (!intentionalLeave) notice('The host left the room.');
+        leaveToHome();
+      });
+    });
+  }
+
+  function leaveToHome() {
+    intentionalLeave = true;
+    clearInterval(tickTimer);
+    clearTimeout(revealTimer);
+    stopMusic();
+    if (peer) peer.destroy();
+    peer = null; role = null; hostConn = null; players = new Map(); game = freshGame(); lastPhase = null;
+    setTimeout(() => { intentionalLeave = false; show('home'); }, 0);
+  }
+
+  function sendAnswer(idx) {
+    if (role === 'host') handleAnswer('host', idx);
+    else if (hostConn && hostConn.open) hostConn.send({ t: 'answer', idx });
+  }
+
+  // ---- Rendering ----------------------------------------------------------
+  function render(s) {
+    const prev = lastPhase;
+    lastPhase = s.phase;
+    if (s.phase === 'lobby') renderLobby(s);
+    else if (s.phase === 'question' || s.phase === 'reveal') renderQuestion(s);
+    else if (s.phase === 'leaderboard') renderLeaderboard(s);
+    else if (s.phase === 'done') renderDone(s);
+    if (s.phase === 'done' && prev !== 'done') { confettiBurst(); sfx('win'); }
+    if (s.phase === 'question' && prev !== 'question') sfx('tick');
+  }
+
+  function renderLobby(s) {
+    show('lobby');
+    $('roomCode').textContent = s.code;
+    $('lobbyPlayers').innerHTML = s.players.map(p =>
+      `<li class="${p.connected ? '' : 'off'}"><span class="av">${esc(p.avatar)}</span><span class="name">${esc(p.name)}${p.id === s.you ? ' (you)' : ''}</span>${p.host ? '<span class="tag">HOST</span>' : ''}</li>`
+    ).join('');
+    const isHost = s.you === 'host';
+    $('btnStart').style.display = isHost ? '' : 'none';
+    $('btnStart').disabled = s.players.length < 1;
+    $('lobbyHint').textContent = isHost
+      ? `${s.players.length} of ${MAX_PLAYERS} players in. Start when everyone is ready.`
+      : 'Waiting for the host to start…';
+  }
+
+  function renderQuestion(s) {
+    show('game');
+    const me = s.players.find(p => p.id === s.you);
+    const reveal = s.phase === 'reveal';
+    const answered = s.myAnswer !== -1;
+    const secs = Math.ceil(s.remainingMs / 1000);
+    $('roundLabel').textContent = `Question ${s.round} of ${s.total}`;
+    $('yourScore').textContent = me ? `${me.avatar} ${me.score} pts` : '';
+    $('timer').textContent = reveal ? '✓' : secs;
+    $('timer').classList.toggle('low', !reveal && secs <= 5);
+    $('timerBar').style.width = (reveal ? 0 : (s.remainingMs / s.roundMs) * 100) + '%';
+    $('qText').textContent = s.q.text;
+    $('tiles').innerHTML = s.q.opts.map((o, i) => {
+      let cls = `tile c${i}`;
+      if (reveal && i === s.correct) cls += ' right';
+      if (reveal && i !== s.correct) cls += ' dim';
+      if (i === s.myAnswer) cls += ' mine';
+      return `<button class="${cls}" data-i="${i}" ${answered || reveal ? 'disabled' : ''}><span class="shape">${SHAPES[i]}</span><span>${esc(o)}</span></button>`;
+    }).join('');
+    let verdict = '';
+    if (reveal) {
+      if (s.myAnswer === -1) verdict = '⏰ Too slow!';
+      else if (s.myAnswer === s.correct) verdict = `✔ Correct! <span class="gain">+${me.gained}</span>`;
+      else verdict = '✘ Not this time';
+    } else if (answered) {
+      verdict = `Locked in! Waiting for others (${s.players.filter(p => p.answered).length}/${s.players.filter(p => p.connected).length})`;
+    }
+    $('verdict').innerHTML = verdict;
+    if (reveal && s.myAnswer === s.correct) sfx('correct');
+    if (reveal && s.myAnswer !== s.correct) sfx('wrong');
+  }
+
+  function renderLeaderboard(s) {
+    show('leaderboard');
+    $('lbTitle').textContent = `Leaderboard after question ${s.round}`;
+    $('lbRows').innerHTML = s.players.map(p => {
+      const arrow = p.delta > 0 ? `<span class="up">▲${p.delta}</span>` : p.delta < 0 ? `<span class="down">▼${-p.delta}</span>` : '<span>–</span>';
+      return `<div class="lb-row ${p.id === s.you ? 'me' : ''}"><span class="lb-rank">#${p.rank}</span><span class="av">${esc(p.avatar)}</span><span class="name">${esc(p.name)}</span><span class="lb-delta">${arrow}</span><span class="lb-score">${p.score}</span></div>`;
+    }).join('');
+    const isHost = s.you === 'host';
+    const last = s.round >= s.total;
+    $('btnNext').style.display = isHost ? '' : 'none';
+    $('btnNext').textContent = last ? '🏆 See final results' : '▶ Next question';
+    $('lbHint').textContent = isHost ? '' : 'Waiting for the host to start the next question…';
+  }
+
+  function renderDone(s) {
+    show('done');
+    const top = s.players.slice(0, 3);
+    const order = [top[1], top[0], top[2]];
+    const classes = ['second', 'first', 'third'];
+    const medals = ['🥈', '🥇', '🥉'];
+    $('podium').innerHTML = order.map((p, i) => p
+      ? `<div class="step ${classes[i]}"><div class="av">${esc(p.avatar)}</div><div class="medal">${medals[i]}</div><div class="name">${esc(p.name)}</div><div>${p.score} pts</div></div>`
+      : '').join('');
+    $('finalRows').innerHTML = s.players.map(p =>
+      `<div class="lb-row ${p.id === s.you ? 'me' : ''}"><span class="lb-rank">#${p.rank}</span><span class="av">${esc(p.avatar)}</span><span class="name">${esc(p.name)}</span><span class="lb-score">${p.score}</span></div>`
+    ).join('');
+  }
+
+  // ---- Wiring -------------------------------------------------------------
+  $('avatarPick').innerHTML = AVATARS.map((a, i) => `<button type="button" data-a="${a}" class="${i === 0 ? 'sel' : ''}">${a}</button>`).join('');
+  $('avatarPick').addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]');
+    if (!b) return;
+    chosenAvatar = b.dataset.a;
+    document.querySelectorAll('#avatarPick button').forEach(x => x.classList.toggle('sel', x === b));
+  });
+  $('btnHost').onclick = () => { getAudio(); intentionalLeave = false; startRoom(); };
+  $('btnJoin').onclick = () => { getAudio(); joinRoom($('joinName').value.trim(), $('joinCode').value.trim().toUpperCase()); };
+  $('joinCode').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); });
+  $('btnStart').onclick = startGame;
+  // Floating Kahoot-style shapes in the background
+  const DECO = ['▲', '◆', '●', '■'], DECO_COLS = ['#e21b3c', '#1368ce', '#ffd166', '#26890c'];
+  $('deco').innerHTML = Array.from({ length: 18 }, (_, i) => {
+    const left = (i * 37) % 100, dur = 18 + (i * 7) % 14, delay = -((i * 5) % 20);
+    return `<span style="left:${left}%;color:${DECO_COLS[i % 4]};animation-duration:${dur}s;animation-delay:${delay}s">${DECO[i % 4]}</span>`;
+  }).join('');
+  $('btnNext').onclick = hostNext;
+  $('tiles').addEventListener('click', e => {
+    const b = e.target.closest('button[data-i]');
+    if (b && !b.disabled) { sfx('tick'); sendAnswer(Number(b.dataset.i)); }
+  });
+  window.addEventListener('beforeunload', e => {
+    if (role === 'host' && game.phase !== 'lobby' && game.phase !== 'done') { e.preventDefault(); e.returnValue = ''; }
+  });
+})();
+</script>
+</body>
+</html>
