@@ -116,6 +116,38 @@
   let lastSummary = null;
   // timing for game duration
   let gameStartTime = 0, gameEndTime = 0;
+  // --- Move grading and win-chance model ---
+  const STAT_KEYS = ['Strength','Wisdom','Kindness','Magic','BattleSkill'];
+  const statValue = (card, s) => (s === 'Kindness' ? card.kindness : card[s]) || 0;
+  // average of each stat across the whole card pool: what a player expects from an unseen card
+  const DECK_MEAN = Object.fromEntries(STAT_KEYS.map(s => [s, deck.reduce((a,c)=>a+statValue(c,s),0) / deck.length]));
+  const PRIOR_CARDS = 6; // weight of the deck average against the cards actually seen
+  let revealedPlayerCards = [], revealedAiCards = []; // cards each side has seen this game
+  let forcedRound = false; // the next resolved round uses a tie-forced category
+  function expectedOpponent(seen, s){
+    const sum = seen.reduce((a,c)=>a+statValue(c,s),0);
+    return (sum + DECK_MEAN[s]*PRIOR_CARDS) / (seen.length + PRIOR_CARDS);
+  }
+  // logistic curve: a 2-point gap in card value is roughly a 73% chance to win that stat
+  function winChance(mine, theirs){ return 1 / (1 + Math.exp(-(mine - theirs) / 2)); }
+  // Grades a decision only on what the mover knew before the round (never on who won the round, so luck doesn't count).
+  // Loss = win chance given up versus the best category. "Obvious" means the chosen stat is the card's highest raw stat.
+  // Best/Brilliant: no loss; Great: up to 2%; Good: up to 4%; Interesting/Inaccuracy: up to 8%; Error: up to 15%; Blunder: above that.
+  function gradeMove(myCard, seenOpp, chosen){
+    const chances = Object.fromEntries(STAT_KEYS.map(s => [s, winChance(statValue(myCard, s), expectedOpponent(seenOpp, s))]));
+    const best = STAT_KEYS.reduce((b,s)=> chances[s] > chances[b] ? s : b, STAT_KEYS[0]);
+    const topRaw = STAT_KEYS.reduce((b,s)=> statValue(myCard, s) > statValue(myCard, b) ? s : b, STAT_KEYS[0]);
+    const lossPct = Math.round((chances[best] - chances[chosen]) * 100);
+    const obvious = statValue(myCard, chosen) >= statValue(myCard, topRaw);
+    let label;
+    if(lossPct <= 0) label = obvious ? 'Best' : 'Brilliant';
+    else if(lossPct <= 2) label = 'Great';
+    else if(lossPct <= 4) label = 'Good';
+    else if(lossPct <= 8) label = obvious ? 'Inaccuracy' : 'Interesting';
+    else if(lossPct <= 15) label = 'Error';
+    else label = 'Blunder';
+    return { label, lossPct, best, obvious, chances: Object.fromEntries(STAT_KEYS.map(s => [s, Math.round(chances[s] * 1000) / 10])) };
+  }
   // ratings (ELO-like) persisted in localStorage
   let ratings = loadRatings();
 
@@ -166,6 +198,7 @@
     playerDeck = copy.filter((_,i)=> i%2===0);
     aiDeck = copy.filter((_,i)=> i%2===1);
     pot = [];
+    revealedPlayerCards = []; revealedAiCards = [];
     // randomize starting player so user doesn't always start
     turn = (Math.random() < 0.5) ? 'player' : 'ai';
     // record who started this game (used for summary analytics)
@@ -492,6 +525,13 @@
     try{ localStorage.setItem('mythTopTrumpsStats', JSON.stringify(s)); }catch(e){}
     try{ sessionStorage.setItem('mythTopTrumpsStats', JSON.stringify(s)); }catch(e){}
 
+    // keep each finished game so the stats page can learn how the player does in similar situations
+    try{
+      const games = JSON.parse(localStorage.getItem('mythTopTrumpsGames') || '[]');
+      games.push({ timestamp: s.timestamp, statsHistory });
+      localStorage.setItem('mythTopTrumpsGames', JSON.stringify(games.slice(-100)));
+    }catch(e){}
+
     // Update historical starter aggregate so future games include this game's rounds
     try{
       const aggKey = 'mythTopTrumpsStarterAggregate';
@@ -541,6 +581,13 @@
     // coerce pVal/aVal to numbers to avoid accidental string comparison bugs
     pVal = (typeof pVal === 'number') ? pVal : Number(pVal);
     aVal = (typeof aVal === 'number') ? aVal : Number(aVal);
+    // grade the mover's category using only what they had seen before this round's cards
+    const moverIsPlayer = turn === 'player';
+    const grade = forcedRound
+      ? { label: 'Forced', lossPct: 0, best: stat, obvious: true }
+      : gradeMove(moverIsPlayer ? pCard : aCard, moverIsPlayer ? revealedAiCards : revealedPlayerCards, stat);
+    forcedRound = false;
+    revealedPlayerCards.push(pCard); revealedAiCards.push(aCard);
     // debug: log round comparison details to help track unexpected tie/win behavior
     try{
       console.debug('resolveRound', { round: totalRounds + 1, stat, pVal, aVal, pValType: typeof pVal, aValType: typeof aVal, pCount, aCount, chooser: turn });
@@ -553,10 +600,13 @@
     // show the revealed cards immediately
     revealedThisRound = true; updateBoard();
     totalRounds++;
-    // record pre-round snapshot for history (probability estimate based on deck sizes)
-    const pProb = (pCount + aCount) ? (pCount / (pCount + aCount)) : 0.5;
+    // record pre-round snapshot for history: base win chance from deck sizes and the top cards' stat matchups
+    const deckP = (pCount + aCount) ? (pCount / (pCount + aCount)) : 0.5;
+    const valueP = STAT_KEYS.reduce((a,s)=> a + winChance(statValue(pCard, s), statValue(aCard, s)), 0) / STAT_KEYS.length;
+    const pProb = 0.5 * deckP + 0.5 * valueP;
     const aProb = 1 - pProb;
-    statsHistory.push({ round: totalRounds, pCount, aCount, pProb, aProb, chooser: turn, stat, pVal, aVal, chooserDecisionMs: chooserDecisionMs||0, result: null });
+    const cardSnapshot = c => ({ name: c.name, ...Object.fromEntries(STAT_KEYS.map(s => [s, statValue(c, s)])) });
+    statsHistory.push({ round: totalRounds, pCount, aCount, deckP, valueP, pProb, aProb, chooser: turn, stat, pVal, aVal, chooserDecisionMs: chooserDecisionMs||0, grade, pCard: cardSnapshot(pCard), aCard: cardSnapshot(aCard), result: null });
     if(pVal > aVal){
       try{ console.debug('resolveRound result', { winner: 'player', stat, pVal, aVal }); }catch(e){}
       message((aiChosen? 'AI chose ' : '') + `${formatStatName(stat)}: You win the round!`);
@@ -626,6 +676,7 @@
             const statToAuto = tieAutoStat;
             // clear immediately so it isn't reused by other flows
             tieAutoStat = null;
+            forcedRound = true;
             devLog('consuming tieAutoStat', { statToAuto, turn, potLength: pot.length, playerDeckLen: playerDeck.length, aiDeckLen: aiDeck.length });
             if(turn === 'player'){
               // small delay for UI update

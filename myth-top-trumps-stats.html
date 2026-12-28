@@ -67,6 +67,8 @@
       <div class="stat-card"><h2>Player rating</h2><div id="playerElo" class="num">—</div></div>
       <div class="stat-card"><h2>Player accuracy</h2><div id="playerAcc" class="num">—</div></div>
       <div class="stat-card"><h2>AI accuracy</h2><div id="aiAcc" class="num">—</div></div>
+      <div class="stat-card"><h2>Player luck</h2><div id="playerLuck" class="num">—</div></div>
+      <div class="stat-card"><h2>AI luck</h2><div id="aiLuck" class="num">—</div></div>
       <div class="stat-card"><h2>Avg decision time (player)</h2><div id="playerTime" class="num">—</div></div>
       <div class="stat-card"><h2>Avg decision time (AI)</h2><div id="aiTime" class="num">—</div></div>
       <div class="stat-card wide" >
@@ -87,8 +89,17 @@
         <div id="comments" class="note">—</div>
       </div>
       <div class="stat-card wide" >
+        <h2>Move review</h2>
+        <p class="note">Your moves are graded only on what you knew when you chose, so luck in the outcome doesn't count. Rounds the AI chose count as 100% for you.</p>
+        <div id="moveSummary" class="note">—</div>
+        <h3>Highlights</h3>
+        <ol id="moveHighlights" class="note" style="padding-left:1.5rem;"></ol>
+        <h3>Step by step</h3>
+        <div id="stepView" class="note"></div>
+      </div>
+      <div class="stat-card wide" >
         <h2>Win-likelihood over time</h2>
-        <p class="note">Estimated probability of the player vs AI winning at each round, adjusted for card counts and who chose the stat.</p>
+        <p class="note">Estimated probability of the player vs AI winning at each round, based on deck sizes, card values, who chose the stat, and how the player has done in similar situations in past games.</p>
         <canvas id="probChart" width="800" height="300" ></canvas>
       </div>
     </div>
@@ -114,18 +125,15 @@
     ctx.strokeStyle = 'rgba(32,16,32,0.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, pad); ctx.lineTo(pad, pad+chartH); ctx.lineTo(pad+chartW, pad+chartH); ctx.stroke();
     if(!history || history.length===0) return;
     const n = history.length;
-    // Apply turn advantage: if it's player's turn, boost player probability; if AI's turn, boost AI probability
+    // Prior: base probability plus a turn bonus for whoever chooses. That prior is then blended with how the player
+    // has done in the same situation in earlier games (see habitProbability).
     const adjustedHistory = history.map(h => {
-      let pProb = h.pProb, aProb = h.aProb;
       const turnBonus = 0.08; // 8% advantage for whoever has the turn
-      if(h.chooser === 'player'){
-        pProb = Math.min(1, pProb + turnBonus);
-        aProb = 1 - pProb;
-      } else if(h.chooser === 'ai'){
-        aProb = Math.min(1, aProb + turnBonus);
-        pProb = 1 - aProb;
-      }
-      return { ...h, pProb, aProb };
+      let prior = h.pProb;
+      if(h.chooser === 'player') prior = Math.min(1, prior + turnBonus);
+      else if(h.chooser === 'ai') prior = Math.max(0, prior - turnBonus);
+      const pProb = habitProbability(h, prior);
+      return { ...h, pProb, aProb: 1 - pProb };
     });
     function plot(color, getter){ ctx.beginPath(); for(let i=0;i<n;i++){ const x = pad + (i/(n-1||1))*chartW; const y = pad + chartH - getter(adjustedHistory[i]) * chartH; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke(); }
     ctx.beginPath(); for(let i=0;i<n;i++){ const x = pad + (i/(n-1||1))*chartW; const y = pad + chartH - adjustedHistory[i].pProb * chartH; if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);} ctx.lineTo(pad+chartW, pad+chartH); ctx.lineTo(pad, pad+chartH); ctx.closePath(); ctx.fillStyle = 'rgba(111,208,255,0.12)'; ctx.fill();
@@ -156,6 +164,35 @@
     const swX2 = swX1 + 140;
     ctx.fillStyle = '#7ad1a8'; ctx.fillRect(swX2, legendY - swH/2, swW, swH);
     ctx.fillStyle = '#201020'; ctx.fillText('AI prob', swX2 + swW + labelGap, legendY);
+  }
+
+  // Learned from earlier games: the player's round results grouped by situation (who chose, deck balance, card edge).
+  const HABIT_WEIGHT = 8; // rounds of history needed to match the base estimate's weight
+  let habitTable = {};
+  function situationKey(h){
+    const share = h.deckP ?? 0.5, edge = h.valueP ?? 0.5;
+    const deck = share < 0.4 ? 'behind' : (share > 0.6 ? 'ahead' : 'even');
+    const cards = edge < 0.4 ? 'weaker' : (edge > 0.6 ? 'stronger' : 'even');
+    return `${h.chooser}|${deck}|${cards}`;
+  }
+  function buildHabitTable(games){
+    const table = {};
+    for(const g of games){
+      for(const h of (g.statsHistory || [])){
+        if(!h.result) continue;
+        const key = situationKey(h);
+        const t = table[key] || (table[key] = { n: 0, score: 0 });
+        t.n++; t.score += h.result === 'player' ? 1 : (h.result === 'tie' ? 0.5 : 0);
+      }
+    }
+    return table;
+  }
+  function habitProbability(h, prior){
+    const t = habitTable[situationKey(h)] || { n: 0, score: 0 };
+    return (t.score + HABIT_WEIGHT * prior) / (t.n + HABIT_WEIGHT);
+  }
+  function loadGames(){
+    try{ return JSON.parse(localStorage.getItem('mythTopTrumpsGames')) || []; }catch(e){ return []; }
   }
 
   function load(){
@@ -273,6 +310,24 @@
     const aAcc = aiChooserRounds.length ? Math.round((aiChooserWins / aiChooserRounds.length)*100) : 0;
     document.getElementById('playerAcc').innerText = pAcc + '%';
     document.getElementById('aiAcc').innerText = aAcc + '%';
+    // Skill: average over the player's own graded moves only (100% if they never chose a move).
+    const myMoves = hist.filter(h => h.chooser === 'player' && h.grade && h.grade.label !== 'Forced');
+    const pSkill = myMoves.length ? Math.round(myMoves.reduce((a,h)=>a + Math.max(0, 1 - h.grade.lossPct / 20), 0) / myMoves.length * 100) : 100;
+    // AI skill: same measure over the AI's own chosen moves (100% if the AI never chose).
+    const aiMoves = hist.filter(h => h.chooser === 'ai' && h.grade && h.grade.label !== 'Forced');
+    const aiSkill = aiMoves.length ? Math.round(aiMoves.reduce((a,h)=>a + Math.max(0, 1 - h.grade.lossPct / 20), 0) / aiMoves.length * 100) : 100;
+    // Luck: actual round result minus the chance the chooser had (from what they knew), averaged over rounds. Positive = lucky.
+    const lucky = hist.filter(h => h.grade && h.grade.chances);
+    const luckPts = lucky.map(h => {
+      const mover = h.grade.chances[h.stat] / 100;
+      const pExpected = h.chooser === 'player' ? mover : 1 - mover;
+      const actual = h.result === 'player' ? 1 : (h.result === 'ai' ? 0 : 0.5);
+      return actual - pExpected;
+    });
+    // Player luck and AI luck always total 100%: 50% = neither side was lucky, above 50% = the player was luckier.
+    const pLuck = luckPts.length ? Math.round(50 + 50 * (luckPts.reduce((a,v)=>a+v,0) / luckPts.length)) : 50;
+    document.getElementById('playerLuck').innerText = pLuck + '%';
+    document.getElementById('aiLuck').innerText = (100 - pLuck) + '%';
     
     const dt = s.decisionTimes || { player: [], ai: [] };
     function avg(arr){ if(!arr || arr.length===0) return 0; return Math.round(arr.reduce((a,b)=>a+b,0)/arr.length); }
@@ -299,7 +354,76 @@
       document.getElementById('playerElo').innerText = (pb === '—' ? '—' : pb + ' → ' + pa + (pDelta!=null ? (' (' + (pDelta>0?'+':'') + pDelta + ')') : ''));
     }
     const sub = document.getElementById('subtitle'); if(sub){ sub.style.background = 'linear-gradient(90deg,#ffd67a,#9ef0b8)'; sub.style.padding = '8px 12px'; sub.style.borderRadius = '8px'; sub.style.display='inline-block'; sub.style.color='#201020'; }
+    habitTable = buildHabitTable(loadGames().filter(g => g.timestamp !== s.timestamp));
     drawChart(s.statsHistory || []);
+    (function renderMoveReview(){
+      const STATS5 = ['Strength','Wisdom','Kindness','Magic','BattleSkill'];
+      const symbols = { Brilliant: '!!', Great: '!', Interesting: '!?', Inaccuracy: '?!', Error: '?', Blunder: '??' };
+      const colours = { Brilliant: '#0fb5ae', Best: '#2e9d3a', Great: '#7cc242', Good: '#6b8fb3', Interesting: '#9b59b6', Inaccuracy: '#f39c12', Error: '#e67e22', Blunder: '#c0392b' };
+      const labelText = g => `<span style="background:${colours[g.label] || '#888'};color:#fff;padding:2px 8px;border-radius:12px;white-space:nowrap">${escapeHtml(g.label + (symbols[g.label] ? ' ' + symbols[g.label] : ''))}</span>`;
+      // Summary: only your own graded moves, counted by label.
+      const order = ['Brilliant','Best','Great','Good','Interesting','Inaccuracy','Error','Blunder'];
+      const counts = {};
+      for(const h of hist){ if(h.chooser === 'player' && h.grade && h.grade.label !== 'Forced') counts[h.grade.label] = (counts[h.grade.label] || 0) + 1; }
+      const chips = order.filter(l => counts[l]).map(l => `${labelText({ label: l })} × ${counts[l]}`);
+      const skillScore = pSkill;
+      document.getElementById('moveSummary').innerHTML = `<p><strong style="color:#2e7d32">Your skill: ${skillScore}%</strong> &nbsp; <strong style="color:#c62828">AI skill: ${aiSkill}%</strong></p>` + (chips.length ? `<p><strong>Your Moves</strong></p><p style="line-height:2.2">${chips.join(' &nbsp; ')}</p>` : '<p>No graded moves of yours in this game.</p>');
+      // Highlights: about 20% of your graded moves, only very good (no loss) or very bad (over 8% loss).
+      const mine = hist.map((h,i)=>({h,i})).filter(x => x.h.chooser === 'player' && x.h.grade && x.h.grade.label !== 'Forced');
+      const sorted = [...mine].sort((a,b)=>a.h.grade.lossPct - b.h.grade.lossPct);
+      const n = Math.max(1, Math.round(mine.length * 0.2));
+      const good = sorted.filter(x => x.h.grade.lossPct <= 0).slice(0, Math.ceil(n / 2));
+      const bad = sorted.slice().reverse().filter(x => x.h.grade.lossPct > 8).slice(0, Math.max(0, n - good.length));
+      const highlights = [...good, ...bad].sort((a,b)=>a.i - b.i);
+      const statColours = { Strength: '#e74c3c', Wisdom: '#3498db', Kindness: '#2ecc71', Magic: '#9b59b6', BattleSkill: '#f39c12' };
+      const btn = (colour, attrs, text) => `<button type="button" ${attrs} style="background:${colour};color:#fff;border:none;border-radius:8px;padding:6px 12px;margin:3px;cursor:pointer;font-weight:bold">${text}</button>`;
+      document.getElementById('moveHighlights').innerHTML = highlights.length
+        ? highlights.map((x, pos) => `<li>${btn(colours[x.h.grade.label] || '#888', `data-pos="${pos}"`, `Round ${escapeHtml(x.h.round)}: ${labelText(x.h.grade)}`)}</li>`).join('')
+        : '<li>No standout moves in this game.</li>';
+      // The step-by-step review only walks through the highlight moves.
+      const steps = highlights.map(x => x.i);
+      const corrections = {};
+      let cur = 0;
+      const cardHtml = (card, title, chosen) => {
+        if(!card) return `<div><strong>${escapeHtml(title)}</strong><div class="note">Card details not recorded for this round.</div></div>`;
+        const rows = STATS5.map(s => `<li style="${s === chosen ? 'font-weight:bold;' : ''}color:${statColours[s]}">${escapeHtml(formatStatName(s))}: ${escapeHtml(card[s])}</li>`).join('');
+        return `<div style="flex:1;min-width:180px"><strong>${escapeHtml(title)}: ${escapeHtml(card.name)}</strong><ul>${rows}</ul></div>`;
+      };
+      const renderStep = () => {
+        if(!steps.length){ document.getElementById('stepView').innerHTML = '<p>No highlight moves in this game.</p>'; return; }
+        const idx = steps[cur];
+        const h = hist[idx];
+        const g = h.grade, isPlayer = h.chooser === 'player';
+        const isBad = isPlayer && g && ['Inaccuracy','Interesting','Error','Blunder'].includes(g.label);
+        const fixed = corrections[idx];
+        const outcome = h.result === 'player' ? 'you won the round' : (h.result === 'ai' ? 'AI won the round' : 'tie');
+        let body = `<p><strong>Highlight ${cur + 1} of ${steps.length}: Round ${escapeHtml(h.round)}</strong> — You chose ${escapeHtml(formatStatName(h.stat))} (${escapeHtml(h.pVal)} vs ${escapeHtml(h.aVal)}, ${escapeHtml(outcome)})</p>`;
+        body += `<div style="display:flex;gap:1rem;flex-wrap:wrap">${cardHtml(h.pCard, 'Your card', h.stat)}${cardHtml(h.aCard, 'AI card', null)}</div>`;
+        body += `<p><strong>Your move: ${labelText(g)}</strong></p>`;
+        if(isBad){
+          if(fixed){
+            const ok = fixed === g.best;
+            body += `<p style="color:${ok ? '#2e9d3a' : '#c0392b'}">Your correction: <strong>${escapeHtml(formatStatName(fixed))}</strong>${ok ? ' is the best category.' : `. The best category was ${escapeHtml(formatStatName(g.best))}.`}</p>`;
+          } else {
+            body += `<p>Pick the best category to correct this move:</p><div>${STATS5.map(s => btn(statColours[s], `data-pick="${s}"`, escapeHtml(formatStatName(s)))).join('')}</div>`;
+          }
+        }
+        body += `<p>${btn('#7f8c8d', 'data-nav="-1"' + (cur === 0 ? ' disabled' : ''), 'Previous')} ${btn('#8e44ad', 'data-nav="1"' + ((cur === steps.length - 1 || (isBad && !fixed)) ? ' disabled' : ''), 'Next')}</p>`;
+        document.getElementById('stepView').innerHTML = body;
+      };
+      const showStep = pos => { cur = pos; renderStep(); };
+      document.getElementById('stepView').onclick = e => {
+        const pick = e.target.closest('[data-pick]');
+        if(pick){ corrections[steps[cur]] = pick.dataset.pick; renderStep(); return; }
+        const nav = e.target.closest('[data-nav]');
+        if(nav && !nav.disabled){ showStep(Math.min(steps.length - 1, Math.max(0, cur + Number(nav.dataset.nav)))); }
+      };
+      document.getElementById('moveHighlights').onclick = e => {
+        const b = e.target.closest('[data-pos]');
+        if(b){ showStep(Number(b.dataset.pos)); }
+      };
+      renderStep();
+    })();
     generateComments(s);
   }
 
@@ -395,7 +519,7 @@
     document.getElementById('comments').innerText = sanitized.join('\n\n');
   }
 
-  document.getElementById('clear').addEventListener('click', e=>{ e.preventDefault(); localStorage.removeItem('mythTopTrumpsStats'); sessionStorage.removeItem('mythTopTrumpsStats'); load(); });
+  document.getElementById('clear').addEventListener('click', e=>{ e.preventDefault(); localStorage.removeItem('mythTopTrumpsStats'); sessionStorage.removeItem('mythTopTrumpsStats'); localStorage.removeItem('mythTopTrumpsGames'); load(); });
   window.addEventListener('resize', ()=>{ let s=null; try{ s=JSON.parse(localStorage.getItem('mythTopTrumpsStats')) }catch(e){} if(!s) try{ s=JSON.parse(sessionStorage.getItem('mythTopTrumpsStats')) }catch(e){} if(s) drawChart(s.statsHistory||[]); });
   load();
 })();
