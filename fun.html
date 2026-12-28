@@ -327,6 +327,24 @@
             iframe { height: 250px !important; }
             .mini-input, .mini-select { max-width: 100%; }
         }
+        .council-actions .is-selected { outline: 3px solid #f2c14e; outline-offset: 2px; }
+        .council-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; text-align: left; }
+        .council-layout svg { width: 100%; height: auto; display: block; border-radius: 1rem; box-shadow: 0 12px 28px rgba(15, 30, 60, 0.25); }
+        .council-petition { font-size: 1.3rem; font-style: italic; color: #0b3b1f; margin: 0.5rem 0; }
+        .council-hint { font-size: 0.95rem; color: #52645a; margin: 0.25rem 0; }
+        .council-side { display: flex; flex-direction: column; gap: 0.75rem; }
+        .council-log { min-height: 4rem; font-size: 1rem; background: rgba(255, 255, 255, 0.85); border: 2px solid #d8c5a0; border-radius: 1rem; padding: 0.75rem 1rem; }
+        .council-verdict { font-size: 1.2rem; font-weight: bold; color: #0b3b1f; min-height: 1.5rem; }
+        .council-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+        .council-seat { cursor: pointer; outline: none; }
+        .council-seat:hover .seat-body, .council-seat:focus-visible .seat-body { filter: brightness(1.15); }
+        .council-seat:focus-visible .seat-body { stroke: #ffd1e8; }
+        .council-seat.is-picked .seat-body { stroke-width: 7; }
+        .council-seat.is-locked { cursor: default; }
+        .seat-body { transition: fill 0.4s, filter 0.2s; }
+        @media (max-width: 760px) {
+            .council-layout { grid-template-columns: 1fr; }
+        }
     </style>
 </head>
 <body>
@@ -532,6 +550,29 @@
                 
                 </div>
                 
+            </div>
+        </section>
+
+        <section class="fun-section" id="olympus-council">
+            <h3>Mount Olympus Council</h3>
+            <p>A mortal brings one of 250 petitions before the twelve Olympians. Choose one god and predict how they will vote, then lock in. Favour is endless: it can go negative, but the game never ends.</p>
+            <p class="council-petition" id="council-petition"></p>
+            <div class="council-layout">
+                <svg id="council-svg" viewBox="0 0 600 470" role="group" aria-label="Council hall with twelve seats around an altar"></svg>
+                <div class="council-side">
+                    <p>Favour: <strong id="council-favours">0</strong></p>
+                    <p class="council-hint">Click one god to choose them, then predict their vote. Wrong prediction: −2. If the majority of gods did not vote as you predicted: −1.</p>
+                    <div class="council-actions">
+                        <button class="game-btn secondary" type="button" id="council-agree">They agree</button>
+                        <button class="game-btn secondary" type="button" id="council-disagree">They disagree</button>
+                    </div>
+                    <div class="council-log" id="council-log" aria-live="polite"></div>
+                    <div class="council-actions">
+                        <button class="game-btn" type="button" id="council-lock">Lock in and reveal</button>
+                        <button class="game-btn secondary" type="button" id="council-next">Next petition</button>
+                    </div>
+                    <div class="council-verdict" id="council-verdict" aria-live="polite"></div>
+                </div>
             </div>
         </section>
 
@@ -2829,5 +2870,227 @@ function noteSphinxSolved(difficulty, runPerfect) { /* no-op: achievements disab
         window.addEventListener('pagehide',()=>cancelAnimationFrame(animationId),{once:true});
     }());
     </script>
+    <script>
+    (function initOlympusCouncil() {
+        const svg = document.getElementById('council-svg');
+        if (!svg) return;
+        const NS = 'http://www.w3.org/2000/svg';
+        const petitionEl = document.getElementById('council-petition');
+        const favoursEl = document.getElementById('council-favours');
+        const logEl = document.getElementById('council-log');
+        const verdictEl = document.getElementById('council-verdict');
+        const lockBtn = document.getElementById('council-lock');
+        const nextBtn = document.getElementById('council-next');
+        const predictBtns = {
+            yes: document.getElementById('council-agree'),
+            no: document.getElementById('council-disagree')
+        };
+
+        // Each god's affinity for a petition tag, drawn from their role in myth.
+        // A petition's score for a god is the sum of affinities for its tags.
+        const gods = [
+            { id: 'zeus', name: 'Zeus', color: '#f2c14e', affinity: { oath: 2, sky: 2, pride: -2, deceit: -1 } },
+            { id: 'hera', name: 'Hera', color: '#c94f7c', affinity: { love: 2, oath: 2, hearth: 1, deceit: -2 } },
+            { id: 'poseidon', name: 'Poseidon', color: '#4a8fd6', affinity: { sea: 3, travel: 1, wild: 1, pride: -1 } },
+            { id: 'demeter', name: 'Demeter', color: '#8db33a', affinity: { harvest: 3, hearth: 1, mercy: 1, underworld: -1 } },
+            { id: 'athena', name: 'Athena', color: '#b8c4d6', affinity: { wisdom: 3, craft: 2, war: 1, deceit: -1, pride: -1 } },
+            { id: 'apollo', name: 'Apollo', color: '#ffd76a', affinity: { healing: 3, arts: 2, wisdom: 1, underworld: -1 } },
+            { id: 'artemis', name: 'Artemis', color: '#9bd3c4', affinity: { wild: 3, travel: 1, healing: 1, mercy: 1, love: -3 } },
+            { id: 'ares', name: 'Ares', color: '#c0392b', affinity: { war: 3, pride: 1, mercy: -2, craft: -1 } },
+            { id: 'aphrodite', name: 'Aphrodite', color: '#e77fa6', affinity: { love: 3, arts: 1, deceit: 1, war: -1 } },
+            { id: 'hephaestus', name: 'Hephaestus', color: '#d9733a', affinity: { craft: 3, hearth: 2, war: -1, love: -1 } },
+            { id: 'hermes', name: 'Hermes', color: '#6b8fd6', affinity: { trade: 2, travel: 2, deceit: 2, underworld: 1 } },
+            { id: 'hestia', name: 'Hestia', color: '#e9a25b', affinity: { hearth: 3, mercy: 1, war: -2, pride: -1 } }
+        ];
+        const petitioners = [
+            'A fisherman from Piraeus', 'A widow of Corinth', 'A shepherd of Arcadia', 'A potter from Athens',
+            'A princess of Argos', 'An old soldier from Sparta', 'A bard from Lesbos', 'A merchant of Miletus',
+            'A midwife from Delphi', 'A farmer from Boeotia', 'A stonemason of Crete', 'A sailor of Rhodes',
+            'A hunter from Thessaly', 'A weaver of Ithaca', 'A bronze-smith of Lemnos', 'A herald of Mycenae',
+            'A vintner from Naxos', 'A priestess of Eleusis', 'A ferryman of Euboea', 'A cobbler from Megara',
+            'A beekeeper of Hymettus', 'A soldier from Thebes', 'A courtesan of Corinth', 'An orphan of Troy',
+            'A shipwright of Samos'
+        ];
+        const requests = [
+            { ask: 'begs for calm seas before a long voyage', tags: ['sea', 'travel'] },
+            { ask: 'prays for rain after three failed harvests', tags: ['sky', 'harvest'] },
+            { ask: 'asks for a blessing on a wedding and a new home', tags: ['love', 'hearth', 'oath'] },
+            { ask: 'seeks the knowledge of a herb that can cure a plague', tags: ['healing', 'wisdom'] },
+            { ask: 'asks for victory in a border dispute, sworn before the altar', tags: ['war', 'oath'] },
+            { ask: 'wants a song to honour a friend who died at sea', tags: ['arts', 'underworld', 'sea'] },
+            { ask: 'asks for a clever trick to win back a stolen herd', tags: ['deceit', 'trade'] },
+            { ask: 'pleads for protection of a child lost in the hills', tags: ['wild', 'mercy'] },
+            { ask: 'asks for a bronze shield forged for the city guard', tags: ['craft', 'war'] },
+            { ask: 'boasts that he can outrun the gods and asks to prove it', tags: ['pride', 'travel'] }
+        ];
+        const petitions = [];
+        petitioners.forEach(who => requests.forEach(r => petitions.push({ text: `${who} ${r.ask}.`, tags: r.tags })));
+        const PASS_VOTES = 7;
+        const CX = 300, CY = 232, R = 170, SEAT_R = 30;
+        const seatNodes = {};
+        // The player picks one god and predicts that god's vote.
+        let current, pick = null, prediction = null, results = {}, favour = 0, locked = false, lastIndex = -1, timers = [];
+
+        function el(name, attrs, parent) {
+            const node = document.createElementNS(NS, name);
+            Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+            if (parent) parent.appendChild(node);
+            return node;
+        }
+
+        function buildScene() {
+            // Artwork sits underneath the seats; seats are drawn on top of it.
+            el('image', {
+                href: 'Mount%20olympus%20artwork.png',
+                x: 0, y: 0, width: 600, height: 470,
+                preserveAspectRatio: 'xMidYMid slice',
+                'aria-hidden': 'true'
+            }, svg);
+
+            gods.forEach((god, i) => {
+                const angle = -Math.PI / 2 + (i * 2 * Math.PI) / gods.length;
+                const x = CX + R * Math.cos(angle);
+                const y = CY + R * Math.sin(angle);
+                const group = el('g', {
+                    class: 'council-seat', 'data-god': god.id, tabindex: '0', role: 'button',
+                    'aria-label': `${god.name}, no prediction. Press to choose.`, filter: 'url(#council-shadow)'
+                }, svg);
+                el('circle', { cx: x, cy: y, r: SEAT_R + 4, fill: god.color, opacity: '0.25' }, group);
+                el('circle', { class: 'seat-body', cx: x, cy: y, r: SEAT_R, fill: 'url(#council-seat)', stroke: god.color, 'stroke-width': 5 }, group);
+                el('circle', { cx: x, cy: y, r: SEAT_R - 7, fill: 'none', stroke: god.color, 'stroke-width': 1, opacity: '0.6' }, group);
+                const mark = el('text', { x: x, y: y + 8, 'text-anchor': 'middle', 'font-size': 22, 'font-family': 'Georgia, serif', fill: '#333', 'font-weight': 'bold' }, group);
+                el('text', { x: x, y: y + SEAT_R + 16, 'text-anchor': 'middle', 'font-size': 13, 'font-family': 'Georgia, serif', fill: '#ffffff', stroke: '#1b2a4d', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, group).textContent = god.name;
+                seatNodes[god.id] = { group, body: group.querySelector('.seat-body'), mark };
+                group.addEventListener('click', () => pickGod(god.id));
+                group.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickGod(god.id); } });
+            });
+        }
+
+        function log(message) { logEl.textContent = message; }
+
+        // Personality vote: sum the god's affinities for the petition's tags.
+        // A tie falls back to the god's mercy: merciful gods lean yes, others no.
+        function godVote(god, petition) {
+            const score = petition.tags.reduce((sum, tag) => sum + (god.affinity[tag] || 0), 0);
+            if (score !== 0) return score > 0 ? 'yes' : 'no';
+            return (god.affinity.mercy || 0) > 0 ? 'yes' : 'no';
+        }
+
+        function renderSeats() {
+            gods.forEach(god => {
+                const node = seatNodes[god.id];
+                const isPick = god.id === pick;
+                const vote = results[god.id];
+                node.group.classList.toggle('is-picked', isPick);
+                node.group.classList.toggle('is-locked', locked);
+                if (vote === undefined) {
+                    node.body.setAttribute('fill', '#e8e2d0');
+                    node.body.setAttribute('stroke', isPick ? '#f2c14e' : god.color);
+                    node.mark.textContent = isPick && prediction ? (prediction === 'yes' ? '✓' : '✕') : '?';
+                    node.mark.setAttribute('fill', '#333');
+                    const label = isPick && prediction ? `predicted ${prediction === 'yes' ? 'agree' : 'disagree'}` : 'no prediction';
+                    node.group.setAttribute('aria-label', `${god.name}, ${label}. Press to choose.`);
+                } else {
+                    node.body.setAttribute('fill', vote === 'yes' ? '#f2c14e' : '#8b2e2e');
+                    node.body.setAttribute('stroke', isPick ? '#f2c14e' : god.color);
+                    node.mark.textContent = vote === 'yes' ? '✓' : '✕';
+                    node.mark.setAttribute('fill', vote === 'yes' ? '#333' : '#ffffff');
+                    node.group.setAttribute('aria-label', `${god.name} votes ${vote === 'yes' ? 'agree' : 'disagree'}`);
+                }
+            });
+            favoursEl.textContent = (favour > 0 ? '+' : '') + favour;
+            Object.entries(predictBtns).forEach(([key, btn]) => btn.classList.toggle('is-selected', pick !== null && prediction === key));
+        }
+
+        function pickGod(id) {
+            if (locked) return;
+            pick = id;
+            const god = gods.find(g => g.id === id);
+            log(prediction
+                ? `${god.name} chosen. Your prediction: ${prediction === 'yes' ? 'agree' : 'disagree'}.`
+                : `${god.name} chosen. Now predict whether ${god.name} will agree or disagree.`);
+            renderSeats();
+        }
+
+        function setPrediction(value) {
+            if (locked) return;
+            if (!pick) {
+                log('Choose a god first, then predict their vote.');
+                return;
+            }
+            prediction = value;
+            const god = gods.find(g => g.id === pick);
+            log(`${god.name} predicted to ${value === 'yes' ? 'agree' : 'disagree'}. Lock in when ready.`);
+            renderSeats();
+        }
+
+        function newPetition() {
+            timers.forEach(clearTimeout);
+            timers = [];
+            let index;
+            do { index = Math.floor(Math.random() * petitions.length); } while (index === lastIndex);
+            lastIndex = index;
+            current = petitions[index];
+            pick = null;
+            prediction = null;
+            results = {};
+            locked = false;
+            lockBtn.disabled = false;
+            petitionEl.textContent = `“${current.text}”`;
+            verdictEl.textContent = '';
+            log('Choose one god, then predict how they will vote.');
+            renderSeats();
+        }
+
+        function lockIn() {
+            if (locked) return;
+            if (!pick || !prediction) {
+                log('Choose a god and predict their vote before you lock in.');
+                return;
+            }
+            locked = true;
+            lockBtn.disabled = true;
+            log('The gods cast their votes…');
+            gods.forEach((god, i) => {
+                timers.push(setTimeout(() => {
+                    results[god.id] = godVote(god, current);
+                    renderSeats();
+                    if (i === gods.length - 1) settle();
+                }, 250 * (i + 1)));
+            });
+        }
+
+        function settle() {
+            const yes = gods.filter(god => results[god.id] === 'yes').length;
+            const no = gods.length - yes;
+            const granted = yes >= PASS_VOTES;
+            const council = yes === no ? 'tie' : yes > no ? 'yes' : 'no';
+            const god = gods.find(g => g.id === pick);
+            const notes = [];
+            let change = 0;
+            if (results[pick] !== prediction) {
+                change -= 2;
+                notes.push(`${god.name} voted otherwise than you predicted (−2)`);
+            }
+            if (council !== 'tie' && council !== prediction) {
+                change -= 1;
+                notes.push('the majority of gods did not vote as you predicted (−1)');
+            }
+            favour += change;
+            renderSeats();
+            verdictEl.textContent = `${granted ? 'Granted' : 'Denied'}: ${yes} agree, ${no} disagree.`;
+            if (council === 'tie') notes.push('the council split evenly, so there is no majority to penalise');
+            log(notes.length ? `${notes.join('; ')}.` : `${god.name} voted as you predicted and the majority agreed with you. Favour holds.`);
+        }
+
+        buildScene();
+        predictBtns.yes.addEventListener('click', () => setPrediction('yes'));
+        predictBtns.no.addEventListener('click', () => setPrediction('no'));
+        lockBtn.addEventListener('click', lockIn);
+        nextBtn.addEventListener('click', newPetition);
+        newPetition();
+    }());
+    </script>
 </body>
+
 </html>

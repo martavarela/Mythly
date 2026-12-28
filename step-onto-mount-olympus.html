@@ -595,7 +595,8 @@
                 trial2_setup: ['king', 'escape', 'trap', 'plan', 'trick', 'avoid', 'negotiate', 'divide', 'deceive', 'solve', 'clever', 'betray', 'prophecy', 'false', 'distract'],
                 trial2_persuade: ['merchant', 'benefit', 'profit', 'trust', 'honor', 'convince', 'appeal', 'show', 'prove', 'gain', 'wealth', 'safe', 'family', 'prosper'],
                 trial3_setup: ['unite', 'rally', 'community', 'people', 'purpose', 'goals', 'lead', 'inspire', 'bind', 'gather', 'warriors', 'farmers', 'artist', 'together'],
-                trial3_persuade: ['leader', 'warrior', 'farmer', 'artist', 'unite', 'strength', 'together', 'appeal', 'honor', 'respect', 'each', 'role', 'legacy', 'united']
+                trial3_persuade: ['leader', 'warrior', 'farmer', 'artist', 'unite', 'strength', 'together', 'appeal', 'honor', 'respect', 'each', 'role', 'legacy', 'united'],
+                trial4_setup: ['council', 'gods', 'judge', 'worthy', 'prove', 'city', 'people', 'wisdom', 'honor', 'offering', 'peace', 'trust', 'humble', 'future', 'unite']
             };
 
             const keywords = themeKeywords[sceneKey] || [];
@@ -658,7 +659,7 @@
                 trial1_setup: {
                     text: 'You climb higher. The clouds part to reveal a battlefield below. A village burns. Invaders from the north close in, while a terrible storm approaches from the sea. The village leader rushes to you:\n\n"We are doomed! What hope is there?"',
                     npc: 'Village Leader: "Please! We have warriors but no strategy, resources but no time!"',
-                    prompt: 'What is your cunning plan to save the village from both threats? Describe it in detail.',
+                    prompt: 'The village is under attack from two sides. Lay out the battle plan that saves it. Describe it in detail.',
                     inputType: 'plan',
                     next: 'trial1_execution'
                 },
@@ -666,7 +667,7 @@
                 trial1_execution: {
                     text: 'Your plan is clever! But now comes the test: you must convince the nature spirits to channel the storm in your favor. You stand alone among ancient stones.',
                     npc: 'Whispers of the Wind: "Why should we aid a mortal? What offering do you make?"',
-                    prompt: 'How will you persuade the nature spirits to help you? Explain your approach in detail.',
+                    prompt: 'The spirits want a reason to act. What do you offer them, and how do you make the request? Explain in detail.',
                     inputType: 'plan',
                     next: 'trial1_result'
                 },
@@ -683,7 +684,7 @@
                 trial2_setup: {
                     text: 'Days pass. You help the village recover. A noble from the capital arrives with news: "The king demands you join his conquest of neighboring lands. Refuse, and he will march on this village you saved."\n\nThe village elder looks at you desperately: "What will you do?"',
                     npc: 'Village Elder: "The king\'s patience is thin. He demands an answer by dawn. Please find a way out of this trap!"',
-                    prompt: 'What cunning plan do you devise to escape this trap without bloodshed? Explain your strategy in detail.',
+                    prompt: 'The king\'s deadline is dawn. Devise a trick that frees your people without a single drop of blood. Describe the steps.',
                     inputType: 'plan',
                     next: 'trial2_persuade'
                 },
@@ -691,7 +692,7 @@
                 trial2_persuade: {
                     text: 'Your plan is set. But you must convince the village\'s most respected merchant—a shrewd woman who knows the king\'s court—to help you. She is skeptical.',
                     npc: 'Merchant Sage: "You ask me to risk everything. Why should I trust you? My family\'s wealth depends on the king\'s favor."',
-                    prompt: 'How will you persuade her to aid you? What argument will you use? Explain in detail.',
+                    prompt: 'She values her family\'s wealth above all. What exactly do you tell her, and why will she believe you? Explain in detail.',
                     inputType: 'plan',
                     next: 'trial2_result'
                 },
@@ -709,7 +710,7 @@
                 trial3_setup: {
                     text: 'Months pass. Your community grows and thrives. But conflict brews: some followers wish to march on the capital for revenge. Others want peace. The merchant approaches you:\n\n"You must choose our path. But first, you need the support of our people. They are losing faith in your leadership."',
                     npc: 'Merchant: "The warriors grow restless. The farmers grow weary. How will you unite them?"',
-                    prompt: 'What final cunning plan will you use to rally your people and ensure your community\'s survival? Describe your strategy in detail.',
+                    prompt: 'Your people are split between war and peace. Describe the single vision that will hold them together and how you will carry it out.',
                     inputType: 'plan',
                     next: 'trial3_persuade'
                 },
@@ -717,7 +718,15 @@
                 trial3_persuade: {
                     text: 'Your message resonates, but you must convince three leaders—a warrior, a farmer, and an artist—to unite. The warrior steps forward, hand on sword:\n\n"Why should I follow you? Prove your plan is sound!"',
                     npc: 'War Captain: "We need proof your way will work. Show us the path to victory—not just survival, but triumph!"',
-                    prompt: 'How will you persuade all three leaders to unite with you? Explain your appeal to each of them in detail.',
+                    prompt: 'Speak to the warrior, the farmer and the artist in turn. What does each of them gain by uniting with you? Explain your appeal to each in detail.',
+                    inputType: 'plan',
+                    next: 'trial4_setup'
+                },
+
+                trial4_setup: {
+                    text: 'Word of your united city reaches Olympus. Hermes descends on winged sandals with a summons: the council of gods will judge whether a mortal city deserves a place under the sky. Your people gather at the gates, waiting for your answer.',
+                    npc: 'Hermes: "The council hears only one voice from your city. Make it count."',
+                    prompt: 'How will you present your city before the council of gods? Explain what you will say and why the gods should grant it a future.',
                     inputType: 'plan',
                     next: 'ending'
                 },
@@ -742,8 +751,8 @@
                 if (this.currentScene !== 'intro') {
                     const progress = document.createElement('div');
                     progress.id = 'progress';
-                    const trialNum = this.currentScene.includes('trial1') ? 1 : this.currentScene.includes('trial2') ? 2 : 3;
-                    progress.textContent = `Trial ${trialNum} of 3`;
+                    const trialNum = Number(this.currentScene.match(/trial(\d)/)[1]);
+                    progress.textContent = `Trial ${trialNum} of 4`;
                     sceneDiv.appendChild(progress);
                 }
 
